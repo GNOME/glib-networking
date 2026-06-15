@@ -382,27 +382,39 @@ g_tls_connection_base_get_property (GObject    *object,
       break;
 
     case PROP_PEER_CERTIFICATE:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_object (value, priv->peer_certificate);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_PEER_CERTIFICATE_ERRORS:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_flags (value, priv->peer_certificate_errors);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_ADVERTISED_PROTOCOLS:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_boxed (value, priv->advertised_protocols);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_NEGOTIATED_PROTOCOL:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_string (value, priv->negotiated_protocol);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_PROTOCOL_VERSION:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_enum (value, priv->protocol_version);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_CIPHERSUITE_NAME:
+      g_mutex_lock (&priv->op_mutex);
       g_value_set_string (value, priv->ciphersuite_name);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_SESSION_REUSED:
@@ -512,8 +524,10 @@ g_tls_connection_base_set_property (GObject      *object,
       break;
 
     case PROP_ADVERTISED_PROTOCOLS:
+      g_mutex_lock (&priv->op_mutex);
       g_clear_pointer (&priv->advertised_protocols, g_strfreev);
       priv->advertised_protocols = g_value_dup_boxed (value);
+      g_mutex_unlock (&priv->op_mutex);
       break;
 
     case PROP_SESSION_REUSED:
@@ -1432,9 +1446,11 @@ accept_or_reject_peer_certificate (gpointer user_data)
   /* Warning: the API documentation indicates that these properties are not
    * set until *after* accept-certificate.
    */
+  g_mutex_lock (&priv->op_mutex);
   g_clear_object (&priv->peer_certificate);
   priv->peer_certificate = g_steal_pointer (&peer_certificate);
   priv->peer_certificate_errors = peer_certificate_errors;
+  g_mutex_unlock (&priv->op_mutex);
 
   g_object_notify (G_OBJECT (tls), "peer-certificate");
   g_object_notify (G_OBJECT (tls), "peer-certificate-errors");
@@ -1657,17 +1673,25 @@ finish_handshake (GTlsConnectionBase  *tls,
 {
   GTlsConnectionBasePrivate *priv = g_tls_connection_base_get_instance_private (tls);
   GTlsConnectionBaseClass *tls_class = G_TLS_CONNECTION_BASE_GET_CLASS (tls);
-  gchar *original_negotiated_protocol;
-  gchar *original_ciphersuite_name;
-  GTlsProtocolVersion original_protocol_version;
+  gchar *original_negotiated_protocol, *negotiated_protocol;
+  gchar *original_ciphersuite_name, *ciphersuite_name;
+  GTlsProtocolVersion original_protocol_version, protocol_version;
+  GTlsCertificate *peer_certificate;
+  GTlsCertificateFlags peer_certificate_errors;
   gboolean success;
   GError *my_error = NULL;
 
   g_tls_log_debug (tls, "finishing TLS handshake");
 
+  negotiated_protocol = NULL;
+  ciphersuite_name = NULL;
+  peer_certificate = NULL;
+
+  g_mutex_lock (&priv->op_mutex);
   original_negotiated_protocol = g_steal_pointer (&priv->negotiated_protocol);
   original_ciphersuite_name = g_steal_pointer (&priv->ciphersuite_name);
   original_protocol_version = priv->protocol_version;
+  g_mutex_unlock (&priv->op_mutex);
 
   success = g_task_propagate_boolean (task, &my_error);
   if (success)
@@ -1684,9 +1708,14 @@ finish_handshake (GTlsConnectionBase  *tls,
            */
           g_mutex_lock (&priv->verify_certificate_mutex);
 
+          peer_certificate = G_TLS_CONNECTION_BASE_GET_CLASS (tls)->retrieve_peer_certificate (tls);
+          peer_certificate_errors = verify_peer_certificate (tls, peer_certificate);
+
+          g_mutex_lock (&priv->op_mutex);
           g_clear_object (&priv->peer_certificate);
-          priv->peer_certificate = G_TLS_CONNECTION_BASE_GET_CLASS (tls)->retrieve_peer_certificate (tls);
-          priv->peer_certificate_errors = verify_peer_certificate (tls, priv->peer_certificate);
+          priv->peer_certificate = g_steal_pointer (&peer_certificate);
+          priv->peer_certificate_errors = peer_certificate_errors;
+          g_mutex_unlock (&priv->op_mutex);
 
           g_object_notify (G_OBJECT (tls), "peer-certificate");
           g_object_notify (G_OBJECT (tls), "peer-certificate-errors");
@@ -1707,22 +1736,28 @@ finish_handshake (GTlsConnectionBase  *tls,
 
   tls_class->complete_handshake (tls,
                                  success,
-                                 &priv->negotiated_protocol,
-                                 &priv->protocol_version,
-                                 &priv->ciphersuite_name,
+                                 &negotiated_protocol,
+                                 &protocol_version,
+                                 &ciphersuite_name,
                                  /* If we already have an error, ignore further errors. */
                                  my_error ? NULL : &my_error);
 
-  if (g_strcmp0 (original_negotiated_protocol, priv->negotiated_protocol) != 0)
+  if (g_strcmp0 (original_negotiated_protocol, negotiated_protocol) != 0)
     g_object_notify (G_OBJECT (tls), "negotiated-protocol");
   g_free (original_negotiated_protocol);
 
-  if (original_protocol_version != priv->protocol_version)
+  if (original_protocol_version != protocol_version)
     g_object_notify (G_OBJECT (tls), "protocol-version");
 
-  if (g_strcmp0 (original_ciphersuite_name, priv->ciphersuite_name) != 0)
+  if (g_strcmp0 (original_ciphersuite_name, ciphersuite_name) != 0)
     g_object_notify (G_OBJECT (tls), "ciphersuite-name");
   g_free (original_ciphersuite_name);
+
+  g_mutex_lock (&priv->op_mutex);
+  priv->negotiated_protocol = g_steal_pointer (&negotiated_protocol);
+  priv->ciphersuite_name = g_steal_pointer (&ciphersuite_name);
+  priv->protocol_version = protocol_version;
+  g_mutex_unlock (&priv->op_mutex);
 
   if (my_error && priv->started_handshake)
     priv->handshake_error = g_error_copy (my_error);
@@ -1749,6 +1784,7 @@ g_tls_connection_base_handshake (GTlsConnection   *conn,
   gboolean success;
   gint64 *timeout = NULL;
   GError *my_error = NULL;
+  gchar **advertised_protocols;
 
   if (!priv->need_handshake)
     return TRUE;
@@ -1760,8 +1796,14 @@ g_tls_connection_base_handshake (GTlsConnection   *conn,
 
   g_main_context_push_thread_default (priv->handshake_context);
 
+  g_mutex_lock (&priv->op_mutex);
+  advertised_protocols = g_strdupv (priv->advertised_protocols);
+  g_mutex_unlock (&priv->op_mutex);
+
   if (tls_class->prepare_handshake)
-    tls_class->prepare_handshake (tls, priv->advertised_protocols);
+    tls_class->prepare_handshake (tls, advertised_protocols);
+
+  g_clear_pointer (&advertised_protocols, g_strfreev);
 
   task = g_task_new (conn, cancellable, sync_handshake_thread_completed, NULL);
   g_task_set_source_tag (task, g_tls_connection_base_handshake);
@@ -1897,6 +1939,7 @@ g_tls_connection_base_handshake_async (GTlsConnection      *conn,
   GTlsConnectionBaseClass *tls_class = G_TLS_CONNECTION_BASE_GET_CLASS (tls);
   GTask *thread_task, *caller_task;
   gint64 *timeout = NULL;
+  gchar **advertised_protocols;
 
   caller_task = g_task_new (conn, cancellable, callback, user_data);
   g_task_set_source_tag (caller_task, g_tls_connection_base_handshake_async);
@@ -1915,8 +1958,14 @@ g_tls_connection_base_handshake_async (GTlsConnection      *conn,
   g_assert (!priv->handshake_context);
   priv->handshake_context = g_main_context_ref_thread_default ();
 
+  g_mutex_lock (&priv->op_mutex);
+  advertised_protocols = g_strdupv (priv->advertised_protocols);
+  g_mutex_unlock (&priv->op_mutex);
+
   if (tls_class->prepare_handshake)
-    tls_class->prepare_handshake (tls, priv->advertised_protocols);
+    tls_class->prepare_handshake (tls, advertised_protocols);
+
+  g_clear_pointer (&advertised_protocols, g_strfreev);
 
   thread_task = g_task_new (conn, cancellable, async_handshake_thread_completed, caller_task);
   g_task_set_source_tag (thread_task, g_tls_connection_base_handshake_async);
@@ -1971,6 +2020,7 @@ do_implicit_handshake (GTlsConnectionBase  *tls,
   GTlsConnectionBasePrivate *priv = g_tls_connection_base_get_instance_private (tls);
   GTlsConnectionBaseClass *tls_class = G_TLS_CONNECTION_BASE_GET_CLASS (tls);
   gint64 *thread_timeout = NULL;
+  gchar **advertised_protocols;
 
   g_tls_log_debug (tls, "Implicit TLS handshaking starts");
 
@@ -1998,8 +2048,13 @@ do_implicit_handshake (GTlsConnectionBase  *tls,
   g_task_set_task_data (priv->implicit_handshake,
                         thread_timeout, g_free);
 
+  /* op_mutex is already held by our caller (claim_op). */
+  advertised_protocols = g_strdupv (priv->advertised_protocols);
+
   if (tls_class->prepare_handshake)
-    tls_class->prepare_handshake (tls, priv->advertised_protocols);
+    tls_class->prepare_handshake (tls, advertised_protocols);
+
+  g_clear_pointer (&advertised_protocols, g_strfreev);
 
   if (timeout != 0)
     {
