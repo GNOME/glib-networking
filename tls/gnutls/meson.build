@@ -33,6 +33,7 @@ module = shared_module(
   install: build_shared,
   install_dir: gio_module_dir,
 )
+backend_modules += {'gnutls': module}
 
 if build_static
   giognutls_lib = static_library('giognutls',

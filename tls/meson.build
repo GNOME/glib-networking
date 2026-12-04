@@ -1,5 +1,8 @@
 subdir('base')
 
+# The GIO module built for each backend, so the tests can depend on it.
+backend_modules = {}
+
 if gnutls_dep.found()
   subdir('gnutls')
 endif

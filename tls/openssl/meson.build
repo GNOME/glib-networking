@@ -46,6 +46,7 @@ module = shared_module(
   install: build_shared,
   install_dir: gio_module_dir,
 )
+backend_modules += {'openssl': module}
 
 if build_static
   gioopenssl_lib = static_library('gioopenssl',
