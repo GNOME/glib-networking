@@ -42,6 +42,7 @@
 
 #if defined(G_OS_UNIX)
 #include <dlfcn.h>
+#include <sys/socket.h>
 static struct timespec offset;
 static struct timespec session_time_offset;
 #endif
@@ -3319,6 +3320,335 @@ test_tls_info (TestConnection *test,
   g_free (ciphersuite_name);
 }
 
+#if defined(G_OS_UNIX)
+/* An output stream that can hold one write, failing it once released, so
+ * that a test can run code while a TLS library is in its transport write. */
+typedef struct
+{
+  GFilterOutputStream parent_instance;
+  GMutex mutex;
+  GCond cond;
+  gboolean armed;    /* hold the next write */
+  gboolean released; /* the held write may fail now */
+} HoldingOutputStream;
+typedef GFilterOutputStreamClass HoldingOutputStreamClass;
+
+GType holding_output_stream_get_type (void);
+static void holding_output_stream_pollable_iface_init (GPollableOutputStreamInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (HoldingOutputStream, holding_output_stream, G_TYPE_FILTER_OUTPUT_STREAM,
+                         G_IMPLEMENT_INTERFACE (G_TYPE_POLLABLE_OUTPUT_STREAM,
+                                                holding_output_stream_pollable_iface_init))
+
+#define HOLDING_OUTPUT_STREAM(o) ((HoldingOutputStream *)(o))
+
+static gboolean
+holding_output_stream_hold (HoldingOutputStream  *self,
+                            GError              **error)
+{
+  gboolean held;
+
+  g_mutex_lock (&self->mutex);
+  held = self->armed;
+  if (held)
+    {
+      self->armed = FALSE;
+      g_cond_broadcast (&self->cond);
+      while (!self->released)
+        g_cond_wait (&self->cond, &self->mutex);
+    }
+  g_mutex_unlock (&self->mutex);
+
+  if (held)
+    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_HOST_UNREACHABLE, "Injected transport write failure");
+  return held;
+}
+
+static gssize
+holding_output_stream_write (GOutputStream  *stream,
+                             const void     *buffer,
+                             gsize           count,
+                             GCancellable   *cancellable,
+                             GError        **error)
+{
+  if (holding_output_stream_hold (HOLDING_OUTPUT_STREAM (stream), error))
+    return -1;
+  return g_output_stream_write (g_filter_output_stream_get_base_stream (G_FILTER_OUTPUT_STREAM (stream)),
+                                buffer, count, cancellable, error);
+}
+
+static gboolean
+holding_output_stream_is_writable (GPollableOutputStream *stream)
+{
+  GOutputStream *base = g_filter_output_stream_get_base_stream (G_FILTER_OUTPUT_STREAM (stream));
+
+  return g_pollable_output_stream_is_writable (G_POLLABLE_OUTPUT_STREAM (base));
+}
+
+static GSource *
+holding_output_stream_create_source (GPollableOutputStream *stream,
+                                     GCancellable          *cancellable)
+{
+  GOutputStream *base = g_filter_output_stream_get_base_stream (G_FILTER_OUTPUT_STREAM (stream));
+  GSource *base_source = g_pollable_output_stream_create_source (G_POLLABLE_OUTPUT_STREAM (base), NULL);
+  GSource *source = g_pollable_source_new_full (stream, base_source, cancellable);
+
+  g_source_unref (base_source);
+  return source;
+}
+
+static void
+holding_output_stream_finalize (GObject *object)
+{
+  HoldingOutputStream *self = HOLDING_OUTPUT_STREAM (object);
+
+  g_mutex_clear (&self->mutex);
+  g_cond_clear (&self->cond);
+  G_OBJECT_CLASS (holding_output_stream_parent_class)->finalize (object);
+}
+
+static void
+holding_output_stream_init (HoldingOutputStream *self)
+{
+  g_mutex_init (&self->mutex);
+  g_cond_init (&self->cond);
+}
+
+static void
+holding_output_stream_class_init (HoldingOutputStreamClass *klass)
+{
+  G_OBJECT_CLASS (klass)->finalize = holding_output_stream_finalize;
+  G_OUTPUT_STREAM_CLASS (klass)->write_fn = holding_output_stream_write;
+}
+
+static void
+holding_output_stream_pollable_iface_init (GPollableOutputStreamInterface *iface)
+{
+  /* The default write_nonblocking() calls write_fn(). */
+  iface->is_writable = holding_output_stream_is_writable;
+  iface->create_source = holding_output_stream_create_source;
+}
+
+typedef struct
+{
+  GTlsConnection *connection;
+  GError *error;
+} ThreadOp;
+
+static gpointer
+handshake_thread (gpointer user_data)
+{
+  ThreadOp *op = user_data;
+
+  g_tls_connection_handshake (op->connection, NULL, &op->error);
+  return NULL;
+}
+
+static gpointer
+read_thread (gpointer user_data)
+{
+  ThreadOp *op = user_data;
+  char buffer[64];
+
+  g_input_stream_read (g_io_stream_get_input_stream (G_IO_STREAM (op->connection)),
+                       buffer, sizeof (buffer), NULL, &op->error);
+  return NULL;
+}
+
+static gpointer
+write_thread (gpointer user_data)
+{
+  ThreadOp *op = user_data;
+
+  g_output_stream_write (g_io_stream_get_output_stream (G_IO_STREAM (op->connection)),
+                         "hello", 5, NULL, &op->error);
+  return NULL;
+}
+
+static gboolean
+accept_any_certificate (GTlsConnection       *connection,
+                        GTlsCertificate      *peer_certificate,
+                        GTlsCertificateFlags  errors,
+                        gpointer              user_data)
+{
+  return TRUE;
+}
+
+/* Connects a client and a server over a socket pair, handshaking both.
+ * The client's transport output goes through a HoldingOutputStream.
+ * @holding and @server_base, if not %NULL, are set to borrowed references
+ * to that stream and to the server's transport. */
+static void
+connect_socket_pair (GTlsConnection       **client,
+                     GTlsConnection       **server,
+                     HoldingOutputStream  **holding,
+                     GIOStream            **server_base)
+{
+  GSocketConnection *client_base, *server_io;
+  GSocket *client_socket, *server_socket;
+  GTlsCertificate *certificate;
+  GOutputStream *client_output;
+  GIOStream *client_io;
+  ThreadOp server_op = { NULL, NULL };
+  GThread *thread;
+  GError *error = NULL;
+  int fds[2];
+
+  g_assert_cmpint (socketpair (AF_UNIX, SOCK_STREAM, 0, fds), ==, 0);
+  client_socket = g_socket_new_from_fd (fds[0], &error);
+  g_assert_no_error (error);
+  server_socket = g_socket_new_from_fd (fds[1], &error);
+  g_assert_no_error (error);
+  client_base = g_socket_connection_factory_create_connection (client_socket);
+  server_io = g_socket_connection_factory_create_connection (server_socket);
+
+  client_output = g_object_new (holding_output_stream_get_type (),
+                                "base-stream", g_io_stream_get_output_stream (G_IO_STREAM (client_base)),
+                                NULL);
+  client_io = g_simple_io_stream_new (g_io_stream_get_input_stream (G_IO_STREAM (client_base)),
+                                      client_output);
+
+  certificate = g_tls_certificate_new_from_file (tls_test_file_path ("server-and-key.pem"), &error);
+  g_assert_no_error (error);
+  *server = G_TLS_CONNECTION (g_tls_server_connection_new (G_IO_STREAM (server_io), certificate, &error));
+  g_assert_no_error (error);
+  *client = G_TLS_CONNECTION (g_tls_client_connection_new (client_io, NULL, &error));
+  g_assert_no_error (error);
+  g_signal_connect (*client, "accept-certificate", G_CALLBACK (accept_any_certificate), NULL);
+
+  server_op.connection = *server;
+  thread = g_thread_new ("server-handshake", handshake_thread, &server_op);
+  g_tls_connection_handshake (*client, NULL, &error);
+  g_assert_no_error (error);
+  g_thread_join (thread);
+  g_assert_no_error (server_op.error);
+
+  /* Disposing the connection would close the socket. */
+  g_object_set_data_full (G_OBJECT (*client), "socket-connection", client_base, g_object_unref);
+
+  if (holding)
+    *holding = HOLDING_OUTPUT_STREAM (client_output);
+  if (server_base)
+    *server_base = G_IO_STREAM (server_io);
+
+  g_object_unref (certificate);
+  g_object_unref (client_output);
+  g_object_unref (client_io);
+  g_object_unref (server_io);
+  g_object_unref (client_socket);
+  g_object_unref (server_socket);
+}
+
+/* A read that fails on a bad record makes the TLS library send an alert,
+ * writing from the reading thread. A write started meanwhile in another
+ * thread must not get the error of that transport write, which it never
+ * made. */
+static void
+test_read_alert_with_concurrent_write (void)
+{
+  HoldingOutputStream *holding;
+  GTlsConnection *client, *server;
+  GIOStream *server_base;
+  ThreadOp read_op = { NULL, NULL }, write_op = { NULL, NULL };
+  GThread *reader, *writer;
+  gint64 deadline;
+  GError *error = NULL;
+  /* An application data record that won't decrypt */
+  static const guint8 bad_record[5 + 32] = { 0x17, 0x03, 0x03, 0x00, 0x20 };
+
+#ifdef BACKEND_IS_GNUTLS
+  g_test_skip ("GnuTLS sends no alert for a bad record");
+  return;
+#endif
+
+  connect_socket_pair (&client, &server, &holding, &server_base);
+
+  g_mutex_lock (&holding->mutex);
+  holding->armed = TRUE;
+  g_mutex_unlock (&holding->mutex);
+
+  g_output_stream_write_all (g_io_stream_get_output_stream (server_base), bad_record, sizeof (bad_record),
+                             NULL, NULL, &error);
+  g_assert_no_error (error);
+
+  read_op.connection = client;
+  reader = g_thread_new ("reader", read_thread, &read_op);
+
+  /* Wait for the reader to be in its alert write. */
+  deadline = g_get_monotonic_time () + 10 * G_TIME_SPAN_SECOND;
+  g_mutex_lock (&holding->mutex);
+  while (holding->armed && g_cond_wait_until (&holding->cond, &holding->mutex, deadline))
+    ;
+  g_assert_false (holding->armed);
+  g_mutex_unlock (&holding->mutex);
+
+  /* Start a write, give it time to get as far as it can, then let the
+   * alert write fail. */
+  write_op.connection = client;
+  writer = g_thread_new ("writer", write_thread, &write_op);
+  g_usleep (G_USEC_PER_SEC / 10);
+
+  g_mutex_lock (&holding->mutex);
+  holding->released = TRUE;
+  g_cond_broadcast (&holding->cond);
+  g_mutex_unlock (&holding->mutex);
+
+  g_thread_join (reader);
+  g_thread_join (writer);
+
+  g_assert_nonnull (read_op.error);
+  g_assert_nonnull (write_op.error);
+  g_assert_false (g_error_matches (write_op.error, G_IO_ERROR, G_IO_ERROR_HOST_UNREACHABLE));
+  g_clear_error (&read_op.error);
+  g_clear_error (&write_op.error);
+
+  g_object_unref (client);
+  g_object_unref (server);
+}
+
+/* Channel binding data is computed from the connection's state while a
+ * read in another thread may change it: a TLS 1.3 client replaces its
+ * session for each session ticket the server sends after the handshake.
+ * The window is short, so this tries many times. */
+static void
+test_channel_binding_while_reading (void)
+{
+  GByteArray *data = g_byte_array_new ();
+  guint i, j;
+
+  for (i = 0; i < 100; i++)
+    {
+      GTlsConnection *client, *server;
+      ThreadOp read_op = { NULL, NULL };
+      GThread *reader;
+      GError *error = NULL;
+
+      connect_socket_pair (&client, &server, NULL, NULL);
+
+      read_op.connection = client;
+      reader = g_thread_new ("reader", read_thread, &read_op);
+      for (j = 0; j < 1000; j++)
+        {
+          g_byte_array_set_size (data, 0);
+          g_tls_connection_get_channel_binding_data (client, G_TLS_CHANNEL_BINDING_TLS_SERVER_END_POINT,
+                                                     data, &error);
+          g_assert_no_error (error);
+        }
+
+      g_output_stream_write_all (g_io_stream_get_output_stream (G_IO_STREAM (server)), "x", 1,
+                                 NULL, NULL, &error);
+      g_assert_no_error (error);
+      g_thread_join (reader);
+      g_assert_no_error (read_op.error);
+
+      g_object_unref (client);
+      g_object_unref (server);
+    }
+
+  g_byte_array_unref (data);
+}
+#endif
+
 int
 main (int   argc,
       char *argv[])
@@ -3420,6 +3750,12 @@ main (int   argc,
               setup_connection, test_connection_socket_client, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/socket-client-failed", TestConnection, NULL,
               setup_connection, test_connection_socket_client_failed, teardown_connection);
+#if defined(G_OS_UNIX)
+  g_test_add_func ("/tls/" BACKEND "/connection/read-alert-with-concurrent-write",
+                   test_read_alert_with_concurrent_write);
+  g_test_add_func ("/tls/" BACKEND "/connection/channel-binding-while-reading",
+                   test_channel_binding_while_reading);
+#endif
   g_test_add ("/tls/" BACKEND "/connection/read-time-out-then-write", TestConnection, NULL,
               setup_connection, test_connection_read_time_out_write, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/simultaneous-async", TestConnection, NULL,
