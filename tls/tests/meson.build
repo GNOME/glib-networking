@@ -113,14 +113,17 @@ foreach backend: backends
       'G_TEST_BUILDDIR=@0@'.format(meson.current_build_dir())
     ]
 
-    test(program_name, exe, env: test_envs, depends: program[4])
+    # The tests load the backend module at runtime, so rebuild it too.
+    test_depends = [program[4], backend_modules.get(backend, [])]
+
+    test(program_name, exe, env: test_envs, depends: test_depends)
 
     if program[0] == 'connection'
       # Run the tests again, this time with TLS 1.3 disabled so we can test TLS 1.2.
       if backend == 'gnutls'
-        test(program_name + '-tls1.2', exe, env: test_envs + ['G_TLS_GNUTLS_PRIORITY=NORMAL:%COMPAT:!VERS-TLS1.3'])
+        test(program_name + '-tls1.2', exe, env: test_envs + ['G_TLS_GNUTLS_PRIORITY=NORMAL:%COMPAT:!VERS-TLS1.3'], depends: test_depends)
       elif backend == 'openssl'
-        test(program_name + '-tls1.2', exe, env: test_envs + ['G_TLS_OPENSSL_MAX_PROTO=0x0303'])
+        test(program_name + '-tls1.2', exe, env: test_envs + ['G_TLS_OPENSSL_MAX_PROTO=0x0303'], depends: test_depends)
       endif
     endif
   endforeach
