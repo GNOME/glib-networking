@@ -1791,30 +1791,6 @@ finish_handshake (GTlsConnectionBase  *tls,
   success = g_task_propagate_boolean (task, &my_error);
   if (success)
     {
-      if (tls_class->is_session_resumed && tls_class->is_session_resumed (tls))
-        {
-          /* Because this session was resumed, we skipped certificate
-           * verification on this handshake, so we missed our earlier
-           * chance to set peer_certificate and peer_certificate_errors.
-           * Do so here instead.
-           *
-           * The certificate has already been accepted, so we don't do
-           * anything with the result here.
-           */
-          g_mutex_lock (&priv->verify_certificate_mutex);
-
-          g_clear_object (&priv->peer_certificate);
-          priv->peer_certificate = G_TLS_CONNECTION_BASE_GET_CLASS (tls)->retrieve_peer_certificate (tls);
-          priv->peer_certificate_errors = verify_peer_certificate (tls, priv->peer_certificate);
-
-          g_object_notify (G_OBJECT (tls), "peer-certificate");
-          g_object_notify (G_OBJECT (tls), "peer-certificate-errors");
-
-          priv->peer_certificate_examined = TRUE;
-          priv->peer_certificate_accepted = TRUE;
-          g_mutex_unlock (&priv->verify_certificate_mutex);
-        }
-
       /* FIXME: Return an error from the handshake thread instead. */
       if (priv->peer_certificate && !priv->peer_certificate_accepted)
         {

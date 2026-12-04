@@ -941,6 +941,27 @@ g_tls_connection_gnutls_handshake_thread_handshake (GTlsConnectionBase  *tls,
   END_GNUTLS_IO (gnutls, G_IO_IN | G_IO_OUT, ret, status,
                  N_("Error performing TLS handshake"), error);
 
+  /* GnuTLS does not call our verify function when a session is resumed, but
+   * the session may have been established by another connection with weaker
+   * validation settings, or whose accept-certificate handler accepted a
+   * certificate this connection would reject. So verify the peer again.
+   */
+  if (status == G_TLS_CONNECTION_BASE_OK &&
+      gnutls_session_is_resumed (priv->session) &&
+      !g_tls_connection_base_handshake_thread_verify_certificate (tls))
+    {
+      /* The handshake is already complete as far as the peer knows, so tell
+       * it why the connection is being dropped. This is best-effort.
+       */
+      BEGIN_GNUTLS_IO (gnutls, G_IO_OUT, timeout, cancellable);
+      ret = gnutls_alert_send (priv->session, GNUTLS_AL_FATAL, GNUTLS_A_BAD_CERTIFICATE);
+      END_GNUTLS_IO (gnutls, G_IO_OUT, ret, status, NULL, NULL);
+
+      g_set_error_literal (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE,
+                           _("Unacceptable TLS certificate"));
+      status = G_TLS_CONNECTION_BASE_ERROR;
+    }
+
   return status;
 }
 
@@ -1098,15 +1119,6 @@ g_tls_connection_gnutls_complete_handshake (GTlsConnectionBase   *tls,
 
   *protocol_version = glib_protocol_version_from_gnutls (gnutls_protocol_get_version (priv->session));
   *ciphersuite_name = get_ciphersuite_name (priv->session);
-}
-
-static gboolean
-g_tls_connection_gnutls_is_session_resumed (GTlsConnectionBase *tls)
-{
-  GTlsConnectionGnutls *gnutls = G_TLS_CONNECTION_GNUTLS (tls);
-  GTlsConnectionGnutlsPrivate *priv = g_tls_connection_gnutls_get_instance_private (gnutls);
-
-  return gnutls_session_is_resumed (priv->session);
 }
 
 static gboolean
@@ -1427,7 +1439,6 @@ g_tls_connection_gnutls_class_init (GTlsConnectionGnutlsClass *klass)
   base_class->retrieve_peer_certificate                  = g_tls_connection_gnutls_retrieve_peer_certificate;
   base_class->verify_chain                               = g_tls_connection_gnutls_verify_chain;
   base_class->complete_handshake                         = g_tls_connection_gnutls_complete_handshake;
-  base_class->is_session_resumed                         = g_tls_connection_gnutls_is_session_resumed;
   base_class->get_channel_binding_data                   = g_tls_connection_gnutls_get_channel_binding_data;
   base_class->read_fn                                    = g_tls_connection_gnutls_read;
   base_class->read_message_fn                            = g_tls_connection_gnutls_read_message;

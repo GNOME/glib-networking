@@ -890,6 +890,125 @@ test_connection_session_resume_multiple_times (TestConnection *test,
 }
 
 static void
+test_connection_session_resume_still_verified (TestConnection *test,
+                                               gconstpointer   data)
+{
+  GIOStream *connection;
+  GError *error = NULL;
+  GSocketClient *client;
+  GTlsInteraction *interaction;
+  gboolean caches_sessions;
+  gboolean reused = FALSE;
+
+  /*
+   * First connection: the server certificate is not trusted, but the
+   * application accepts it anyway via accept-certificate.
+   *
+   * The server requests a client certificate. It does not do that when it
+   * resumes a session, so the interaction shows whether the session was
+   * resumed.
+   */
+  connection = start_async_server_and_connect_to_it (test, G_TLS_AUTHENTICATION_REQUESTED);
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), NULL);
+  g_tls_client_connection_set_validation_flags (G_TLS_CLIENT_CONNECTION (test->client_connection),
+                                                G_TLS_CERTIFICATE_VALIDATE_ALL);
+
+  interaction = mock_interaction_new_static_certificate (NULL);
+  g_tls_connection_set_interaction (G_TLS_CONNECTION (test->client_connection), interaction);
+
+  test->accept_flags = G_TLS_CERTIFICATE_UNKNOWN_CA;
+  g_signal_connect (test->client_connection, "accept-certificate",
+                    G_CALLBACK (on_accept_certificate), test);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_no_error (test->read_error);
+  g_assert_no_error (test->server_error);
+  g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 1);
+  caches_sessions = client_caches_sessions (test);
+  g_object_unref (interaction);
+
+  g_clear_object (&test->client_connection);
+  g_clear_object (&test->server_connection);
+
+  /*
+   * Second connection to the same server, with no accept-certificate
+   * handler. Resuming the first connection's session must not let it
+   * inherit the first connection's decision to accept the certificate.
+   */
+  test->server_running = TRUE;
+  client = g_socket_client_new ();
+  connection = G_IO_STREAM (g_socket_client_connect (client, G_SOCKET_CONNECTABLE (test->address),
+                                                     NULL, &error));
+  g_assert_no_error (error);
+  g_object_unref (client);
+
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), NULL);
+  g_tls_client_connection_set_validation_flags (G_TLS_CLIENT_CONNECTION (test->client_connection),
+                                                G_TLS_CERTIFICATE_VALIDATE_ALL);
+
+  interaction = mock_interaction_new_static_certificate (NULL);
+  g_tls_connection_set_interaction (G_TLS_CONNECTION (test->client_connection), interaction);
+
+  /* The server may fail to write if the client aborts the handshake. */
+  test->ignore_client_close_error = TRUE;
+
+  /* Keep the server connection open, to check the alert the client sends. */
+  test->connection_received_strategy = WRITE_THEN_WAIT;
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+
+  g_assert_error (test->read_error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+
+  g_object_get (G_OBJECT (test->client_connection),
+                "session-reused", &reused,
+                NULL);
+
+  if (caches_sessions)
+    {
+      /* The client offered the session... */
+      g_assert_true (reused);
+
+#if defined(BACKEND_IS_GNUTLS)
+      /* ...and the server resumed it. GTlsServerConnectionOpenssl does not,
+       * because it creates new session ticket keys for every connection.
+       */
+      g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 0);
+
+      /* The server completed the handshake, so the client tells it why it
+       * dropped the connection.
+       */
+      g_input_stream_read (g_io_stream_get_input_stream (test->server_connection),
+                           test->buf, sizeof (test->buf), NULL, &error);
+      g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_MISC);
+      g_assert_nonnull (strstr (error->message, gnutls_alert_get_name (GNUTLS_A_BAD_CERTIFICATE)));
+      g_clear_error (&error);
+#endif
+    }
+
+  close_server_connection (test);
+  wait_until_server_finished (test);
+  g_clear_error (&test->server_error);
+
+  g_object_unref (interaction);
+}
+
+static void
 test_connection_session_no_resume_across_server_settings (TestConnection *test,
                                                           gconstpointer   data)
 {
@@ -3594,6 +3713,8 @@ main (int   argc,
 
   g_test_add ("/tls/" BACKEND "/connection/session/resume_multiple_times", TestConnection, NULL,
               setup_session_connection, test_connection_session_resume_multiple_times, teardown_connection);
+  g_test_add ("/tls/" BACKEND "/connection/session/resume-still-verified", TestConnection, NULL,
+              setup_session_connection, test_connection_session_resume_still_verified, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/no-resume-across-server-settings", TestConnection, NULL,
               setup_session_connection, test_connection_session_no_resume_across_server_settings, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/no-resume-after-certificate-clear", TestConnection, NULL,
