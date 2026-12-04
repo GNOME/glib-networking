@@ -56,7 +56,8 @@ gnutls_session_t                 g_tls_connection_gnutls_get_session     (GTlsCo
 void     g_tls_connection_gnutls_handshake_thread_get_certificate     (GTlsConnectionGnutls  *gnutls,
                                                                        gnutls_pcert_st      **pcert,
                                                                        unsigned int          *pcert_length,
-                                                                       gnutls_privkey_t      *pkey);
+                                                                       gnutls_privkey_t      *pkey,
+                                                                       GTlsCertificate      **out_cert);
 
 GTlsProtocolVersion glib_protocol_version_from_gnutls (gnutls_protocol_t protocol_version);
 
