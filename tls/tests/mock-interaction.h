@@ -37,4 +37,6 @@ GTlsInteraction *mock_interaction_new_static_error          (GQuark domain,
                                                              gint code,
                                                              const gchar *message);
 
+guint            mock_interaction_get_certificate_requests  (MockInteraction *self);
+
 G_END_DECLS

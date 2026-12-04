@@ -36,6 +36,8 @@ struct _MockInteraction
   gchar *static_password;
   GTlsCertificate *static_certificate;
   GError *static_error;
+
+  gint certificate_requests;
 };
 
 G_DEFINE_FINAL_TYPE (MockInteraction, mock_interaction, G_TYPE_TLS_INTERACTION);
@@ -115,6 +117,8 @@ mock_interaction_request_certificate_async (GTlsInteraction            *interact
   MockInteraction *self = MOCK_INTERACTION (interaction);
   GTask *task;
 
+  g_atomic_int_inc (&self->certificate_requests);
+
   task = g_task_new (interaction, cancellable, callback, user_data);
   g_task_set_source_tag (task, mock_interaction_request_certificate_async);
   g_task_set_name (task, "[glib-networking] mock_interaction_request_certificate_async");
@@ -123,7 +127,8 @@ mock_interaction_request_certificate_async (GTlsInteraction            *interact
     g_task_return_error (task, g_error_copy (self->static_error));
   else
     {
-      g_tls_connection_set_certificate (connection, self->static_certificate);
+      if (self->static_certificate)
+        g_tls_connection_set_certificate (connection, self->static_certificate);
       g_task_return_boolean (task, TRUE);
     }
   g_object_unref (task);
@@ -154,6 +159,8 @@ mock_interaction_request_certificate (GTlsInteraction            *interaction,
 {
   MockInteraction *self = MOCK_INTERACTION (interaction);
 
+  g_atomic_int_inc (&self->certificate_requests);
+
   if (g_cancellable_set_error_if_cancelled (cancellable, error))
     return G_TLS_INTERACTION_FAILED;
 
@@ -164,7 +171,8 @@ mock_interaction_request_certificate (GTlsInteraction            *interaction,
     }
   else
     {
-      g_tls_connection_set_certificate (connection, self->static_certificate);
+      if (self->static_certificate)
+        g_tls_connection_set_certificate (connection, self->static_certificate);
       return G_TLS_INTERACTION_HANDLED;
     }
 }
@@ -236,4 +244,14 @@ mock_interaction_new_static_error (GQuark domain,
 
   self->static_error = g_error_new (domain, code, "%s", message);
   return G_TLS_INTERACTION (self);
+}
+
+/* Returns how many times a certificate was requested. A server does not
+ * request a client certificate when it resumes a session, so this shows
+ * whether a session was resumed.
+ */
+guint
+mock_interaction_get_certificate_requests (MockInteraction *self)
+{
+  return g_atomic_int_get (&self->certificate_requests);
 }
