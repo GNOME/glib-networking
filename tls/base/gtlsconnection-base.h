@@ -80,8 +80,6 @@ struct _GTlsConnectionBaseClass
                                                              gchar               **ciphersuite_name,
                                                              GError              **error);
 
-  gboolean                    (*is_session_resumed)         (GTlsConnectionBase   *tls);
-
   gboolean                    (*get_channel_binding_data)   (GTlsConnectionBase      *tls,
                                                              GTlsChannelBindingType   type,
                                                              GByteArray              *data,
