@@ -50,7 +50,6 @@ struct _GTlsClientConnectionOpenssl
   STACK_OF (X509_NAME) *ca_list;
 
   gchar *session_id;
-  SSL_SESSION *session;
   SSL *ssl;
   SSL_CTX *ssl_ctx;
 };
@@ -90,7 +89,6 @@ g_tls_client_connection_openssl_finalize (GObject *object)
 
   SSL_free (openssl->ssl);
   SSL_CTX_free (openssl->ssl_ctx);
-  SSL_SESSION_free (openssl->session);
 
   G_OBJECT_CLASS (g_tls_client_connection_openssl_parent_class)->finalize (object);
 }
@@ -208,39 +206,32 @@ g_tls_client_connection_openssl_set_property (GObject      *object,
 }
 
 static void
-g_tls_client_connection_openssl_session_id_changed (GTlsConnectionBase *tls)
+g_tls_client_connection_openssl_prepare_handshake (GTlsConnectionBase  *tls,
+                                                   gchar              **advertised_protocols)
 {
   GTlsClientConnectionOpenssl *client = G_TLS_CLIENT_CONNECTION_OPENSSL (tls);
-  SSL_SESSION *session;
-  gchar *session_id;
 
-  /*
-   * During construction the SSL object has not been created yet.
-   * If the certificate changes during a handshake, do not modify
-   * OpenSSL's session state underneath SSL_do_handshake().
+  /* Look up the session here rather than when the connection is created, since
+   * the certificate and session-resumption-enabled may be changed until now.
+   * TLS 1.3 sessions are removed from the cache when they are looked up.
    */
-  if (!client->ssl ||
-      g_tls_connection_base_is_handshaking (tls) ||
-      SSL_is_init_finished (client->ssl))
-    return;
+  g_clear_pointer (&client->session_id, g_free);
+  client->session_id = g_strdup (g_tls_connection_base_get_session_id (tls));
 
-  session_id = g_strdup (g_tls_connection_base_get_session_id (tls));
-  session = (SSL_SESSION *) g_tls_lookup_session_data (session_id);
-
-  if (!SSL_set_session (client->ssl, session))
+  if (g_tls_connection_base_get_session_resumption (tls))
     {
-      SSL_SESSION_free (session);
-      g_free (session_id);
-      client->session_reused = FALSE;
-      return;
+      SSL_SESSION *session;
+
+      session = (SSL_SESSION *) g_tls_lookup_session_data (client->session_id);
+      if (session)
+        {
+          client->session_reused = SSL_set_session (client->ssl, session) == 1;
+          SSL_SESSION_free (session);
+        }
     }
 
-  g_clear_pointer (&client->session_id, g_free);
-  client->session_id = session_id;
-
-  g_clear_pointer (&client->session, SSL_SESSION_free);
-  client->session = session;
-  client->session_reused = session != NULL;
+  G_TLS_CONNECTION_BASE_CLASS (g_tls_client_connection_openssl_parent_class)->
+    prepare_handshake (tls, advertised_protocols);
 }
 
 static void
@@ -284,7 +275,7 @@ g_tls_client_connection_openssl_class_init (GTlsClientConnectionOpensslClass *kl
   gobject_class->get_property         = g_tls_client_connection_openssl_get_property;
   gobject_class->set_property         = g_tls_client_connection_openssl_set_property;
 
-  base_class->session_id_changed      = g_tls_client_connection_openssl_session_id_changed;
+  base_class->prepare_handshake       = g_tls_client_connection_openssl_prepare_handshake;
   base_class->complete_handshake      = g_tls_client_connection_openssl_complete_handshake;
 
   openssl_class->get_ssl              = g_tls_client_connection_openssl_get_ssl;
@@ -465,27 +456,6 @@ g_tls_client_connection_openssl_initable_init (GInitable       *initable,
 
   ERR_clear_error ();
 
-  client->session_id = g_strdup (g_tls_connection_base_get_session_id (G_TLS_CONNECTION_BASE (client)));
-
-  client->session = (SSL_SESSION *) g_tls_lookup_session_data (client->session_id);
-
-  if (!client->session)
-    {
-      client->session = SSL_SESSION_new ();
-      if (!client->session)
-        {
-          ERR_error_string_n (ERR_get_error (), error_buffer, sizeof (error_buffer));
-          g_set_error (error, G_TLS_ERROR, G_TLS_ERROR_MISC,
-                       _("Could not create TLS session: %s"),
-                       error_buffer);
-          return FALSE;
-        }
-    }
-  else
-    {
-      client->session_reused = TRUE;
-    }
-
   client->ssl_ctx = SSL_CTX_new (g_tls_connection_base_is_dtls (G_TLS_CONNECTION_BASE (client))
                                  ? DTLS_client_method ()
                                  : TLS_client_method ());
@@ -546,8 +516,6 @@ g_tls_client_connection_openssl_initable_init (GInitable       *initable,
                    error_buffer);
       return FALSE;
     }
-
-  SSL_set_session (client->ssl, client->session);
 
   if (hostname && !g_hostname_is_ip_address (hostname))
     SSL_set_tlsext_host_name (client->ssl, hostname);

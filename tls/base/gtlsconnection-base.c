@@ -437,15 +437,13 @@ static void
 g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
 {
   GTlsConnectionBasePrivate *priv = g_tls_connection_base_get_instance_private (tls);
-  GTlsConnectionBaseClass *klass = G_TLS_CONNECTION_BASE_GET_CLASS (tls);
   GSocketConnection *base_conn = NULL;
   GSocketAddress *remote_addr = NULL;
   GTlsCertificate *cert = NULL;
   gchar *cert_hash = NULL;
   gchar *server_identity = NULL;
-  gchar *old_session_id;
 
-  old_session_id = g_steal_pointer (&priv->session_id);
+  g_clear_pointer (&priv->session_id, g_free);
 
   if (!G_IS_TLS_CLIENT_CONNECTION (tls))
     goto out;
@@ -523,12 +521,6 @@ g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
     }
 
 out:
-  if (g_strcmp0 (old_session_id, priv->session_id) != 0 &&
-      klass->session_id_changed)
-    klass->session_id_changed (tls);
-
-  g_free (old_session_id);
-
   g_clear_pointer (&server_identity, g_free);
   g_clear_pointer (&cert_hash, g_free);
   g_clear_object (&cert);

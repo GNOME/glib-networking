@@ -57,7 +57,6 @@ struct _GTlsConnectionBaseClass
 {
   GTlsConnectionClass parent_class;
 
-  void                        (*session_id_changed)         (GTlsConnectionBase       *tls);
   void                        (*prepare_handshake)          (GTlsConnectionBase       *tls,
                                                              gchar                   **advertised_protocols);
   GTlsConnectionBaseStatus    (*handshake_thread_handshake) (GTlsConnectionBase   *tls,

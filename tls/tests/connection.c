@@ -890,6 +890,106 @@ test_connection_session_resume_multiple_times (TestConnection *test,
 }
 
 static void
+test_connection_session_resumption_disabled (TestConnection *test,
+                                             gconstpointer   data)
+{
+  GIOStream *connection;
+  GError *error = NULL;
+  GSocketClient *client;
+  gboolean reused = TRUE;
+  guint i;
+
+  test->database = g_tls_file_database_new (tls_test_file_path ("ca-roots.pem"), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->database);
+
+  /* First connection stores sessions in the cache. */
+  connection = start_async_server_and_connect_to_it (test, G_TLS_AUTHENTICATION_NONE);
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_no_error (test->read_error);
+  g_assert_no_error (test->server_error);
+
+  g_clear_object (&test->client_connection);
+  g_clear_object (&test->server_connection);
+
+  /* The next connections to the same server have session resumption disabled,
+   * so they must not use the cached sessions. There are more of them than the
+   * TLS 1.3 sessions the server sends, which can only be used once.
+   */
+  for (i = 0; i < 3; i++)
+    {
+      test->server_running = TRUE;
+      client = g_socket_client_new ();
+      connection = G_IO_STREAM (g_socket_client_connect (client, G_SOCKET_CONNECTABLE (test->address),
+                                                         NULL, &error));
+      g_assert_no_error (error);
+      g_object_unref (client);
+
+      test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+      g_assert_no_error (error);
+      g_assert_nonnull (test->client_connection);
+      g_object_set (test->client_connection, "session-resumption-enabled", FALSE, NULL);
+      g_object_unref (connection);
+
+      g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+
+      read_test_data_async (test);
+      g_main_loop_run (test->loop);
+      wait_until_server_finished (test);
+
+      g_assert_no_error (test->read_error);
+      g_assert_no_error (test->server_error);
+
+      g_object_get (G_OBJECT (test->client_connection),
+                    "session-reused", &reused,
+                    NULL);
+      g_assert_false (reused);
+
+      g_clear_object (&test->client_connection);
+      g_clear_object (&test->server_connection);
+    }
+
+  /* They must not have used up the cached sessions either. */
+  test->server_running = TRUE;
+  client = g_socket_client_new ();
+  connection = G_IO_STREAM (g_socket_client_connect (client, G_SOCKET_CONNECTABLE (test->address),
+                                                     NULL, &error));
+  g_assert_no_error (error);
+  g_object_unref (client);
+
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_no_error (test->read_error);
+  g_assert_no_error (test->server_error);
+
+  g_object_get (G_OBJECT (test->client_connection),
+                "session-reused", &reused,
+                NULL);
+  g_assert_true (reused);
+}
+
+static void
 test_connection_session_resume_still_verified (TestConnection *test,
                                                gconstpointer   data)
 {
@@ -3713,6 +3813,8 @@ main (int   argc,
 
   g_test_add ("/tls/" BACKEND "/connection/session/resume_multiple_times", TestConnection, NULL,
               setup_session_connection, test_connection_session_resume_multiple_times, teardown_connection);
+  g_test_add ("/tls/" BACKEND "/connection/session/resumption-disabled", TestConnection, NULL,
+              setup_session_connection, test_connection_session_resumption_disabled, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/resume-still-verified", TestConnection, NULL,
               setup_session_connection, test_connection_session_resume_still_verified, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/no-resume-across-server-settings", TestConnection, NULL,
