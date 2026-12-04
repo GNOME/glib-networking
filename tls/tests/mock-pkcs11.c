@@ -192,7 +192,28 @@ static char *mock_search_template_label;
 static CK_ULONG mock_search_iterator = 0;
 static gboolean mock_logged_in_state = FALSE;
 static size_t mock_login_attempts = 0;
+static size_t mock_login_calls = 0;
 static CK_ULONG mock_sign_algo = 0;
+
+/* Like real tokens, lock the PIN after too many incorrect attempts */
+#define PKCS11_MOCK_MAX_LOGIN_ATTEMPTS 3
+
+/* For tests to observe login attempts. Not part of the PKCS #11 API. */
+G_MODULE_EXPORT size_t mock_pkcs11_get_login_calls (void);
+G_MODULE_EXPORT void mock_pkcs11_reset_login_state (void);
+
+size_t
+mock_pkcs11_get_login_calls (void)
+{
+        return mock_login_calls;
+}
+
+void
+mock_pkcs11_reset_login_state (void)
+{
+        mock_login_calls = 0;
+        mock_login_attempts = 0;
+}
 
 static CK_FUNCTION_LIST pkcs11_mock_2_40_functions =
 {
@@ -952,6 +973,11 @@ CK_DEFINE_FUNCTION(CK_RV, C_Login)(CK_SESSION_HANDLE hSession, CK_USER_TYPE user
 
         if (NULL == pPin)
                 return CKR_ARGUMENTS_BAD;
+
+        mock_login_calls += 1;
+
+        if (mock_login_attempts >= PKCS11_MOCK_MAX_LOGIN_ATTEMPTS)
+                return CKR_PIN_LOCKED;
 
         if ((ulPinLen < PKCS11_MOCK_CK_TOKEN_INFO_MIN_PIN_LEN) || (ulPinLen > PKCS11_MOCK_CK_TOKEN_INFO_MAX_PIN_LEN))
                 return CKR_PIN_LEN_RANGE;

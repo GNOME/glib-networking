@@ -2875,7 +2875,7 @@ g_tls_connection_base_handshake_thread_ask_password (GTlsConnectionBase *tls,
   res = g_tls_interaction_invoke_ask_password (interaction, password,
                                                priv->read_cancellable,
                                                &priv->interaction_error);
-  return res != G_TLS_INTERACTION_FAILED;
+  return res == G_TLS_INTERACTION_HANDLED;
 }
 
 gboolean

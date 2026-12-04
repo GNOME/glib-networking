@@ -2134,6 +2134,96 @@ test_client_auth_pkcs11_connection (TestConnection *test,
 #endif
 }
 
+#if defined(BACKEND_IS_GNUTLS) && HAVE_GNUTLS_PKCS11 && defined(G_OS_UNIX)
+static gpointer
+lookup_mock_pkcs11_symbol (const char *name)
+{
+  char *module_path;
+  void *handle;
+  gpointer symbol;
+
+  module_path = g_test_build_filename (G_TEST_BUILT, "mock-pkcs11.so", NULL);
+  handle = dlopen (module_path, RTLD_NOW | RTLD_NOLOAD);
+  g_assert_nonnull (handle);
+  g_free (module_path);
+
+  symbol = dlsym (handle, name);
+  g_assert_nonnull (symbol);
+
+  /* The module stays loaded by GnuTLS */
+  dlclose (handle);
+  return symbol;
+}
+
+/* If the interaction does not provide a usable PIN, the PIN callback must
+ * fail rather than submit some other PIN, because every incorrect PIN
+ * brings the token closer to being locked.
+ */
+static void
+test_client_auth_pkcs11_no_usable_pin (TestConnection *test,
+                                       gconstpointer   data)
+{
+  gboolean too_long = GPOINTER_TO_INT (data);
+  size_t (*get_login_calls) (void) = lookup_mock_pkcs11_symbol ("mock_pkcs11_get_login_calls");
+  void (*reset_login_state) (void) = lookup_mock_pkcs11_symbol ("mock_pkcs11_reset_login_state");
+  GIOStream *connection;
+  GError *error = NULL;
+  GTlsCertificate *cert;
+  GTlsInteraction *interaction;
+
+  reset_login_state ();
+
+  test->database = g_tls_file_database_new (tls_test_file_path ("ca-roots.pem"), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->database);
+
+  if (too_long)
+    {
+      /* Starts with the correct PIN, but is longer than the PIN buffer */
+      char *pin = g_strnfill (4096, '3');
+
+      memcpy (pin, "ABC123", strlen ("ABC123"));
+      interaction = mock_interaction_new_static_password (pin);
+      g_free (pin);
+    }
+  else
+    {
+      /* Does not implement ask_password, so returns G_TLS_INTERACTION_UNHANDLED */
+      interaction = g_object_new (G_TYPE_TLS_INTERACTION, NULL);
+    }
+
+  connection = start_async_server_and_connect_to_it (test, G_TLS_AUTHENTICATION_REQUIRED);
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_unref (connection);
+
+  g_tls_connection_set_interaction (G_TLS_CONNECTION (test->client_connection), interaction);
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+  g_object_unref (interaction);
+
+  cert = g_tls_certificate_new_from_pkcs11_uris ("pkcs11:model=mock;manufacturer=GLib-Networking;serial=1;token=Mock%20Certificate;id=%4D%6F%63%6B%20%43%65%72%74%69%66%69%63%61%74%65;object=Mock%20Certificate;type=cert",
+                                                 "pkcs11:model=mock;manufacturer=GLib-Networking;serial=1;token=Mock%20Certificate;id=%4D%6F%63%6B%20%50%72%69%76%61%74%65%20%4B%65%79;object=Mock%20Private%20Key;type=private",
+                                                 &error);
+  g_assert_no_error (error);
+  g_tls_connection_set_certificate (G_TLS_CONNECTION (test->client_connection), cert);
+  g_object_unref (cert);
+
+  test->ignore_client_close_error = TRUE;
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_nonnull (test->read_error);
+  g_clear_error (&test->server_error);
+
+  g_assert_cmpuint (get_login_calls (), ==, 0);
+
+  reset_login_state ();
+}
+#endif
+
 static void
 test_client_auth_failure (TestConnection *test,
                           gconstpointer   data)
@@ -4015,6 +4105,12 @@ main (int   argc,
 #if HAVE_GNUTLS_PKCS11
   g_test_add ("/tls/" BACKEND "/connection/client-auth-pkcs11", TestConnection, NULL,
               setup_connection, test_client_auth_pkcs11_connection, teardown_connection);
+#if defined(BACKEND_IS_GNUTLS) && defined(G_OS_UNIX)
+  g_test_add ("/tls/" BACKEND "/connection/client-auth-pkcs11-pin-unhandled", TestConnection, GINT_TO_POINTER (FALSE),
+              setup_connection, test_client_auth_pkcs11_no_usable_pin, teardown_connection);
+  g_test_add ("/tls/" BACKEND "/connection/client-auth-pkcs11-pin-too-long", TestConnection, GINT_TO_POINTER (TRUE),
+              setup_connection, test_client_auth_pkcs11_no_usable_pin, teardown_connection);
+#endif
 #endif
   g_test_add ("/tls/" BACKEND "/connection/no-database", TestConnection, NULL,
               setup_connection, test_connection_no_database, teardown_connection);
