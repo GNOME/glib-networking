@@ -26,12 +26,14 @@
 #include "glib.h"
 
 #include <errno.h>
+#include <gnutls/crypto.h>
 #include <gnutls/gnutls.h>
 #include <gnutls/x509.h>
 
 #include "gtlsserverconnection-gnutls.h"
 #include "gtlsbackend-gnutls.h"
 #include "gtlscertificate-gnutls.h"
+#include "gtlslog.h"
 #include <glib/gi18n-lib.h>
 
 enum
@@ -49,7 +51,15 @@ struct _GTlsServerConnectionGnutls
   gnutls_pcert_st *pcert;
   unsigned int pcert_length;
   gnutls_privkey_t pkey;
+
+  /* A SHA-512 HMAC. */
+  guint8 ticket_key[64];
 };
+
+/* Much shorter than the GnuTLS default of six hours, to limit how long a
+ * ticket stays valid.
+ */
+#define TICKET_LIFETIME_SECONDS (30 * 60)
 
 static void     g_tls_server_connection_gnutls_initable_interface_init (GInitableIface  *iface);
 
@@ -97,6 +107,7 @@ g_tls_server_connection_gnutls_finalize (GObject *object)
   GTlsServerConnectionGnutls *gnutls = G_TLS_SERVER_CONNECTION_GNUTLS (object);
 
   clear_gnutls_certificate_copy (gnutls);
+  gnutls_memset (gnutls->ticket_key, 0, sizeof (gnutls->ticket_key));
 
   G_OBJECT_CLASS (g_tls_server_connection_gnutls_parent_class)->finalize (object);
 }
@@ -187,6 +198,87 @@ g_tls_server_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
   return 0;
 }
 
+static gpointer
+generate_ticket_master_key (gpointer data)
+{
+  gnutls_datum_t *key = g_new0 (gnutls_datum_t, 1);
+
+  if (gnutls_session_ticket_key_generate (key) != GNUTLS_E_SUCCESS)
+    {
+      g_free (key);
+      return NULL;
+    }
+
+  return key;
+}
+
+/* Lets clients resume sessions with session tickets, so the server does not
+ * need to store them.
+ *
+ * Tickets are encrypted with a key derived from a master key that is generated
+ * once per process, the authentication mode and the server certificate. So a
+ * ticket is only accepted by server connections configured like the one that
+ * issued it, and other connections do a full handshake instead. The client
+ * certificate of a resumed session is still verified again, because the
+ * database and accept-certificate handler may differ. GnuTLS rotates the keys
+ * it derives from this one.
+ */
+static void
+enable_session_tickets (GTlsServerConnectionGnutls *gnutls,
+                        gnutls_session_t            session)
+{
+  static GOnce master_key_once = G_ONCE_INIT;
+  const gnutls_datum_t *master_key;
+  GTlsCertificate *cert;
+  GByteArray *context;
+  gnutls_datum_t key;
+  int ret;
+
+  master_key = g_once (&master_key_once, generate_ticket_master_key, NULL);
+  if (!master_key)
+    {
+      g_tls_log_debug (gnutls, "Could not generate a session ticket key");
+      return;
+    }
+
+  context = g_byte_array_new ();
+  g_byte_array_append (context,
+                       (const guint8 *)&gnutls->authentication_mode,
+                       sizeof (gnutls->authentication_mode));
+
+  cert = g_tls_connection_get_certificate (G_TLS_CONNECTION (gnutls));
+  if (cert)
+    {
+      GByteArray *der = NULL;
+
+      g_object_get (cert, "certificate", &der, NULL);
+      if (der)
+        {
+          g_byte_array_append (context, der->data, der->len);
+          g_byte_array_unref (der);
+        }
+    }
+
+  ret = gnutls_hmac_fast (GNUTLS_MAC_SHA512, master_key->data, master_key->size,
+                          context->data, context->len, gnutls->ticket_key);
+  g_byte_array_unref (context);
+
+  if (ret == GNUTLS_E_SUCCESS)
+    {
+      key.data = gnutls->ticket_key;
+      key.size = sizeof (gnutls->ticket_key);
+      ret = gnutls_session_ticket_enable_server (session, &key);
+    }
+
+  if (ret != GNUTLS_E_SUCCESS)
+    {
+      g_tls_log_debug (gnutls, "Could not enable session tickets: %s", gnutls_strerror (ret));
+      return;
+    }
+
+  gnutls_db_set_cache_expiration (session, TICKET_LIFETIME_SECONDS);
+}
+
 static void
 g_tls_server_connection_gnutls_prepare_handshake (GTlsConnectionBase  *tls,
                                                   gchar              **advertised_protocols)
@@ -211,6 +303,9 @@ g_tls_server_connection_gnutls_prepare_handshake (GTlsConnectionBase  *tls,
 
   session = g_tls_connection_gnutls_get_session (G_TLS_CONNECTION_GNUTLS (tls));
   gnutls_certificate_server_set_request (session, req_mode);
+
+  if (g_tls_connection_base_get_session_resumption (tls))
+    enable_session_tickets (gnutls, session);
 
   G_TLS_CONNECTION_BASE_CLASS (g_tls_server_connection_gnutls_parent_class)->prepare_handshake (tls, advertised_protocols);
 }

@@ -336,7 +336,10 @@ on_incoming_connection (GSocketService     *service,
       g_object_unref (cert);
     }
 
-  g_object_set (test->server_connection, "authentication-mode", test->auth_mode, NULL);
+  g_object_set (test->server_connection,
+                "authentication-mode", test->auth_mode,
+                "session-resumption-enabled", TRUE,
+                NULL);
   g_signal_connect (test->server_connection, "accept-certificate",
                     G_CALLBACK (on_accept_certificate), test);
 
@@ -594,6 +597,19 @@ clock_gettime (clockid_t        clk_id,
 }
 #endif
 
+/* GTlsClientConnectionGnutls only caches TLS 1.3 sessions. Call this after the
+ * handshake.
+ */
+static gboolean
+client_caches_sessions (TestConnection *test)
+{
+#if defined(BACKEND_IS_GNUTLS)
+  return g_tls_connection_get_protocol_version (G_TLS_CONNECTION (test->client_connection)) == G_TLS_PROTOCOL_VERSION_TLS_1_3;
+#else
+  return TRUE;
+#endif
+}
+
 static void
 test_connection_session_resume_ten_minute_expiry (TestConnection *test,
                                                  gconstpointer   data)
@@ -665,10 +681,6 @@ test_connection_session_resume_ten_minute_expiry (TestConnection *test,
   g_tls_connection_set_certificate (G_TLS_CONNECTION (test->client_connection), cert);
   g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
 
-  g_object_get (G_OBJECT (test->client_connection),
-		"session-reused", &reused,
-		NULL);
-
   read_test_data_async (test);
   g_main_loop_run (test->loop);
   wait_until_server_finished (test);
@@ -679,10 +691,10 @@ test_connection_session_resume_ten_minute_expiry (TestConnection *test,
   g_object_unref (cert);
 
   /* Second connection *DID NOT* reuse the first connection */
-#if !defined(BACKEND_IS_GNUTLS)
-  // FIXME: https://gitlab.gnome.org/GNOME/glib-networking/issues/196
+  g_object_get (G_OBJECT (test->client_connection),
+		"session-reused", &reused,
+		NULL);
   g_assert_false (reused);
-#endif
 }
 
 static void
@@ -825,10 +837,6 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_tls_connection_set_certificate (G_TLS_CONNECTION (test->client_connection), cert);
   g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
 
-  g_object_get (G_OBJECT (test->client_connection),
-		"session-reused", &reused,
-		NULL);
-
   read_test_data_async (test);
   g_main_loop_run (test->loop);
   wait_until_server_finished (test);
@@ -836,15 +844,16 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_assert_no_error (test->read_error);
   g_assert_no_error (test->server_error);
 
+  /* Second connection reused the first connection */
+  g_object_get (G_OBJECT (test->client_connection),
+		"session-reused", &reused,
+		NULL);
+  if (client_caches_sessions (test))
+    g_assert_true (reused);
+
   g_object_unref (cert);
   g_object_unref (test->client_connection);
   g_clear_object (&test->server_connection);
-
-  /* Second connection reused the first connection */
-#if !defined(BACKEND_IS_GNUTLS)
-  // FIXME: https://gitlab.gnome.org/GNOME/glib-networking/issues/196
-  g_assert_true (reused);
-#endif
 
   /* Now start a third connection to the same server */
   client = g_socket_client_new ();
@@ -863,10 +872,6 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_tls_connection_set_certificate (G_TLS_CONNECTION (test->client_connection), cert);
   g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
 
-  g_object_get (G_OBJECT (test->client_connection),
-		"session-reused", &reused,
-		NULL);
-
   read_test_data_async (test);
   g_main_loop_run (test->loop);
   wait_until_server_finished (test);
@@ -877,10 +882,87 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_object_unref (cert);
 
   /* Third connection reused the first connection */
-#if !defined(BACKEND_IS_GNUTLS)
-  // FIXME: https://gitlab.gnome.org/GNOME/glib-networking/issues/196
-  g_assert_true (reused);
-#endif
+  g_object_get (G_OBJECT (test->client_connection),
+		"session-reused", &reused,
+		NULL);
+  if (client_caches_sessions (test))
+    g_assert_true (reused);
+}
+
+static void
+test_connection_session_no_resume_across_server_settings (TestConnection *test,
+                                                          gconstpointer   data)
+{
+  GIOStream *connection;
+  GError *error = NULL;
+  GTlsCertificate *cert;
+  GTlsInteraction *interaction;
+  GSocketClient *client;
+
+  test->database = g_tls_file_database_new (tls_test_file_path ("ca-roots.pem"), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->database);
+
+  /* First connection: the server requests a client certificate, but the
+   * client does not have one.
+   */
+  connection = start_async_server_and_connect_to_it (test, G_TLS_AUTHENTICATION_REQUESTED);
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_no_error (test->read_error);
+  g_assert_no_error (test->server_error);
+
+  g_clear_object (&test->client_connection);
+  g_clear_object (&test->server_connection);
+
+  /*
+   * Second connection: the server now requires a client certificate. It must
+   * not resume the first session, which has none, but do a full handshake and
+   * request one.
+   */
+  test->auth_mode = G_TLS_AUTHENTICATION_REQUIRED;
+  test->server_running = TRUE;
+  client = g_socket_client_new ();
+  connection = G_IO_STREAM (g_socket_client_connect (client, G_SOCKET_CONNECTABLE (test->address),
+                                                     NULL, &error));
+  g_assert_no_error (error);
+  g_object_unref (client);
+
+  test->client_connection = g_tls_client_connection_new (connection, test->identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_set (test->client_connection, "session-resumption-enabled", TRUE, NULL);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+
+  cert = g_tls_certificate_new_from_file (tls_test_file_path ("client-and-key.pem"), &error);
+  g_assert_no_error (error);
+  interaction = mock_interaction_new_static_certificate (cert);
+  g_tls_connection_set_interaction (G_TLS_CONNECTION (test->client_connection), interaction);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_no_error (test->read_error);
+  g_assert_no_error (test->server_error);
+  g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 1);
+  g_assert_true (g_tls_certificate_is_same (g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (test->server_connection)),
+                                            cert));
+
+  g_object_unref (interaction);
+  g_object_unref (cert);
 }
 
 static void
@@ -3512,6 +3594,8 @@ main (int   argc,
 
   g_test_add ("/tls/" BACKEND "/connection/session/resume_multiple_times", TestConnection, NULL,
               setup_session_connection, test_connection_session_resume_multiple_times, teardown_connection);
+  g_test_add ("/tls/" BACKEND "/connection/session/no-resume-across-server-settings", TestConnection, NULL,
+              setup_session_connection, test_connection_session_no_resume_across_server_settings, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/no-resume-after-certificate-clear", TestConnection, NULL,
               setup_session_connection, test_connection_session_no_resume_after_certificate_clear, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/session/reuse_ten_minute_expiry", TestConnection, NULL,
