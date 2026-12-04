@@ -6,28 +6,28 @@
 # Dirgita <dirgitadevina@yahoo.co.id>, 2012.
 # Kukuh Syafaat <kukuhsyafaat@gnome.org>, 2017-2019, 2021, 2023.
 # Sucipto <sucipto@pm.me>, 2020.
+# Herpiko Dwi Aguno <herpiko@gmail.com>, 2026.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: glib-networking master\n"
-"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/glib-networking/"
-"issues\n"
-"POT-Creation-Date: 2024-02-15 20:54+0000\n"
-"PO-Revision-Date: 2024-02-25 13:42+0700\n"
-"Last-Translator: Andika Triwidada <andika@gmail.com>\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/glib-networking/issues\n"
+"POT-Creation-Date: 2026-11-24 15:35+0000\n"
+"PO-Revision-Date: 2026-11-27 17:10+0000\n"
+"Last-Translator: Herpiko Dwi Aguno <herpiko@gmail.com>\n"
 "Language-Team: Indonesian <gnome@i15n.org>\n"
 "Language: id\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Poedit 3.4.2\n"
+"X-Generator: pelokalan.blankon.id\n"
 
 #: proxy/libproxy/glibproxyresolver.c:165
 msgid "Proxy resolver internal error."
 msgstr "Galat internal resolver proksi."
 
-#: tls/base/gtlsconnection-base.c:616 tls/base/gtlsinputstream.c:78
+#: tls/base/gtlsconnection-base.c:734 tls/base/gtlsinputstream.c:78
 #: tls/base/gtlsinputstream.c:141 tls/base/gtlsoutputstream.c:78
 #: tls/base/gtlsoutputstream.c:143
 msgid "Connection is closed"
@@ -40,204 +40,199 @@ msgstr "Sambungan ditutup"
 #. * the handshake (forever, if there's no timeout). Even a close
 #. * op would deadlock here.
 #.
-#: tls/base/gtlsconnection-base.c:690
+#: tls/base/gtlsconnection-base.c:808
 msgid "Cannot perform blocking operation during TLS handshake"
 msgstr "Tak bisa melakukan operasi pemblokiran selama jabat tangan TLS"
 
-#: tls/base/gtlsconnection-base.c:755 tls/base/gtlsconnection-base.c:1303
-#: tls/openssl/gtlsconnection-openssl.c:358
+#: tls/base/gtlsconnection-base.c:873 tls/base/gtlsconnection-base.c:1419
+#: tls/openssl/gtlsconnection-openssl.c:380
 msgid "Socket I/O timed out"
 msgstr "I/O soket kehabisan waktu"
 
-#: tls/base/gtlsconnection-base.c:929
+#: tls/base/gtlsconnection-base.c:1045
 msgid "Server required TLS certificate"
 msgstr "Server memerlukan sertifikat TLS"
 
-#: tls/base/gtlsconnection-base.c:1519
+#: tls/base/gtlsconnection-base.c:1621
 #, c-format
 msgid "Handshake is not finished, no channel binding information yet"
 msgstr "Jabat tangan belum selesai, belum ada informasi pengikatan saluran"
 
-#: tls/base/gtlsconnection-base.c:1598
-msgid "Peer does not support safe renegotiation"
-msgstr "Peer tidak mendukung renegosiasi yang aman"
-
-#: tls/base/gtlsconnection-base.c:1746 tls/gnutls/gtlsconnection-gnutls.c:491
-#: tls/openssl/gtlsconnection-openssl.c:209
-#: tls/openssl/gtlsconnection-openssl.c:835
-#, c-format
+#: tls/base/gtlsconnection-base.c:1822 tls/gnutls/gtlsconnection-gnutls.c:484
+#: tls/openssl/gtlsconnection-openssl.c:185
+#: tls/openssl/gtlsconnection-openssl.c:816
 msgid "Unacceptable TLS certificate"
 msgstr "Sertifikat TLS tak dapat diterima"
 
-#: tls/base/gtlsconnection-base.c:2218
+#: tls/base/gtlsconnection-base.c:2298
 #, c-format
 msgid "Receive flags are not supported"
 msgstr "Menerima tanda tidak didukung"
 
-#: tls/base/gtlsconnection-base.c:2365
+#: tls/base/gtlsconnection-base.c:2439
 #, c-format
 msgid "Send flags are not supported"
 msgstr "Mengirim tanda tidak didukung"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:297
-#: tls/openssl/gtlscertificate-openssl.c:309
+#: tls/gnutls/gtlscertificate-gnutls.c:299
+#: tls/openssl/gtlscertificate-openssl.c:322
 #, c-format
 msgid "Failed to import PKCS #12: %s"
 msgstr "Gagal mengimpor PKCS #12: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:520
-#: tls/openssl/gtlscertificate-openssl.c:519
+#: tls/gnutls/gtlscertificate-gnutls.c:522
+#: tls/openssl/gtlscertificate-openssl.c:543
 #, c-format
 msgid "Could not parse DER certificate: %s"
 msgstr "Tak bisa mengurai sertifikat DER: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:541
-#: tls/openssl/gtlscertificate-openssl.c:540
+#: tls/gnutls/gtlscertificate-gnutls.c:543
+#: tls/openssl/gtlscertificate-openssl.c:569
 #, c-format
 msgid "Could not parse PEM certificate: %s"
 msgstr "Tak bisa mengurai sertifikat PEM: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:564
-#: tls/openssl/gtlscertificate-openssl.c:561
+#: tls/gnutls/gtlscertificate-gnutls.c:566
+#: tls/openssl/gtlscertificate-openssl.c:594
 #, c-format
 msgid "Could not parse DER private key: %s"
 msgstr "Tak bisa mengurai kunci privat DER: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:587
-#: tls/openssl/gtlscertificate-openssl.c:582
+#: tls/gnutls/gtlscertificate-gnutls.c:589
+#: tls/openssl/gtlscertificate-openssl.c:619
 #, c-format
 msgid "Could not parse PEM private key: %s"
 msgstr "Tak bisa mengurai kunci privat PEM: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:613
+#: tls/gnutls/gtlscertificate-gnutls.c:615
 #, c-format
 msgid "Could not import PKCS #11 certificate URI: %s"
 msgstr "Tak bisa mengimport URI sertifikat PKCS #11: %s"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:657
-#: tls/openssl/gtlscertificate-openssl.c:620
+#: tls/gnutls/gtlscertificate-gnutls.c:659
+#: tls/openssl/gtlscertificate-openssl.c:657
 msgid "No certificate data provided"
 msgstr "Data sertifikat tak disediakan"
 
-#: tls/gnutls/gtlscertificate-gnutls.c:981
-#: tls/gnutls/gtlsconnection-gnutls.c:1058
+#: tls/gnutls/gtlscertificate-gnutls.c:983
+#: tls/gnutls/gtlsconnection-gnutls.c:1018
 #, c-format
 msgid "Cannot verify peer identity of unexpected type %s"
 msgstr "Tak bisa memverifikasi identitas rekan dari tipe tak terduga %s"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:204
+#: tls/gnutls/gtlsconnection-gnutls.c:214
+#: tls/gnutls/gtlsconnection-gnutls.c:224
 msgid "Could not create TLS connection:"
 msgstr "Tak bisa membuat sambungan TLS:"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:214
-#: tls/gnutls/gtlsconnection-gnutls.c:234
-#: tls/openssl/gtlsclientconnection-openssl.c:560
-#: tls/openssl/gtlsserverconnection-openssl.c:455
+#: tls/gnutls/gtlsconnection-gnutls.c:244
+#: tls/openssl/gtlsclientconnection-openssl.c:545
+#: tls/openssl/gtlsserverconnection-openssl.c:431
 #, c-format
 msgid "Could not create TLS connection: %s"
 msgstr "Tak bisa membuat sambungan TLS: %s"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:435
-#: tls/gnutls/gtlsconnection-gnutls.c:446
-#: tls/gnutls/gtlsconnection-gnutls.c:460
-#: tls/openssl/gtlsconnection-openssl.c:176
+#: tls/gnutls/gtlsconnection-gnutls.c:436
+#: tls/gnutls/gtlsconnection-gnutls.c:445
+#: tls/gnutls/gtlsconnection-gnutls.c:455
+#: tls/openssl/gtlsconnection-openssl.c:160
 #, c-format
 msgid "Peer failed to perform TLS handshake: %s"
 msgstr "Peer gagal melakukan jabat tangan TLS: %s"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:468
+#: tls/gnutls/gtlsconnection-gnutls.c:462
+#: tls/openssl/gtlsconnection-openssl.c:209
 msgid "TLS connection closed unexpectedly"
 msgstr "Sambungan TLS tertutup tak disangka-sangka"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:483
-#: tls/openssl/gtlsconnection-openssl.c:201
+#: tls/gnutls/gtlsconnection-gnutls.c:477
+#: tls/openssl/gtlsconnection-openssl.c:178
 msgid "TLS connection peer did not send a certificate"
 msgstr "Pasangan sambungan TLS tak mengembalikan sertifikat"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:499
+#: tls/gnutls/gtlsconnection-gnutls.c:491
 #, c-format
 msgid "Peer sent fatal TLS alert: %s"
 msgstr "Peer mengirim peringatan TLS yang fatal: %s"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:509
+#: tls/gnutls/gtlsconnection-gnutls.c:500
 msgid "Protocol version downgrade attack detected"
 msgstr "Serangan versi penurunan protokol terdeteksi"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:518
+#: tls/gnutls/gtlsconnection-gnutls.c:508
 #, c-format
 msgid "Message is too large for DTLS connection; maximum is %u byte"
 msgid_plural "Message is too large for DTLS connection; maximum is %u bytes"
 msgstr[0] "Pesan terlalu besar untuk sambungan DTLS; maksimum adalah %u byte"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:527
+#: tls/gnutls/gtlsconnection-gnutls.c:516
 msgid "The operation timed out"
 msgstr "Waktu operasi habis"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:879
-#, c-format
-msgid "Error performing TLS handshake: %s"
-msgstr "Galat melakukan jabat tangan TLS: %s"
-
-#: tls/gnutls/gtlsconnection-gnutls.c:982
-#: tls/openssl/gtlsconnection-openssl.c:614
+#: tls/gnutls/gtlsconnection-gnutls.c:942
 msgid "Error performing TLS handshake"
 msgstr "Galat melakukan jabat tangan TLS"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1157
+#: tls/gnutls/gtlsconnection-gnutls.c:1130
 #, c-format
 msgid ""
 "Empty channel binding data indicates a bug in the TLS library implementation"
 msgstr ""
 "Data pengikatan kanal kosong menunjukkan kutu dalam implementasi pustaka TLS"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1175
+#: tls/gnutls/gtlsconnection-gnutls.c:1148
 #, c-format
 msgid "Channel binding type is not implemented in the TLS library"
 msgstr "Jenis pengikatan saluran tidak diterapkan di pustaka TLS"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1179
+#: tls/gnutls/gtlsconnection-gnutls.c:1152
 #, c-format
 msgid "Channel binding data is not yet available"
 msgstr "Data pengikatan saluran belum tersedia"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1231
-#: tls/openssl/gtlsconnection-openssl.c:810
+#: tls/gnutls/gtlsconnection-gnutls.c:1204
+#: tls/openssl/gtlsconnection-openssl.c:791
 #, c-format
 msgid "Requested channel binding type is not implemented"
 msgstr "Tipe pengikatan saluran yang diminta tidak diimplementasikan"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1252
-#: tls/gnutls/gtlsconnection-gnutls.c:1312
-#: tls/openssl/gtlsconnection-openssl.c:828
-#: tls/openssl/gtlsconnection-openssl.c:924
+#: tls/gnutls/gtlsconnection-gnutls.c:1225
+#: tls/gnutls/gtlsconnection-gnutls.c:1285
+#: tls/openssl/gtlsconnection-openssl.c:809
+#: tls/openssl/gtlsconnection-openssl.c:905
 msgid "Error reading data from TLS socket"
 msgstr "Galat saat membaca data dari soket TLS"
 
 #. flags
-#: tls/gnutls/gtlsconnection-gnutls.c:1334
-#: tls/gnutls/gtlsconnection-gnutls.c:1397
-#: tls/openssl/gtlsconnection-openssl.c:1003
+#: tls/gnutls/gtlsconnection-gnutls.c:1307
+#: tls/gnutls/gtlsconnection-gnutls.c:1370
+#: tls/openssl/gtlsconnection-openssl.c:984
 msgid "Error writing data to TLS socket"
 msgstr "Galat saat menulis data ke soket TLS"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1367
+#: tls/gnutls/gtlsconnection-gnutls.c:1340
 #, c-format
 msgid "Message of size %lu byte is too large for DTLS connection"
 msgid_plural "Message of size %lu bytes is too large for DTLS connection"
 msgstr[0] "Pesan ukuran %lu byte terlalu besar untuk sambungan DTLS"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1369
+#: tls/gnutls/gtlsconnection-gnutls.c:1342
 #, c-format
 msgid "(maximum is %u byte)"
 msgid_plural "(maximum is %u bytes)"
 msgstr[0] "(maksimum adalah %u byte)"
 
-#: tls/gnutls/gtlsconnection-gnutls.c:1416
+#: tls/gnutls/gtlsconnection-gnutls.c:1389
 #, c-format
 msgid "Error performing TLS close: %s"
 msgstr "Galat melaksanakan penutupan TLS: %s"
 
-#: tls/gnutls/gtlsdatabase-gnutls.c:556
+#: tls/gnutls/gtlsdatabase-gnutls.c:91
+#, c-format
+msgid "Failed to allocate credentials: %s"
+msgstr "Gagal mengalokasikan kredensial: %s"
+
+#: tls/gnutls/gtlsdatabase-gnutls.c:598
 msgid ""
 "Failed to load system trust store: GnuTLS was not configured with a system "
 "trust"
@@ -245,12 +240,12 @@ msgstr ""
 "Gagal memuat penyimpanan terpercaya sistem: GnuTLS tidak dikonfigurasi "
 "dengan kepercayaan sistem"
 
-#: tls/gnutls/gtlsdatabase-gnutls.c:561 tls/openssl/gtlsdatabase-openssl.c:381
+#: tls/gnutls/gtlsdatabase-gnutls.c:603 tls/openssl/gtlsdatabase-openssl.c:399
 #, c-format
 msgid "Failed to load system trust store: %s"
 msgstr "Gagal memuat penyimpanan terpercaya sistem: %s"
 
-#: tls/gnutls/gtlsdatabase-gnutls.c:567
+#: tls/gnutls/gtlsdatabase-gnutls.c:609
 #, c-format
 msgid ""
 "System trust contains zero trusted certificates; please investigate your "
@@ -259,136 +254,145 @@ msgstr ""
 "Kepercayaan sistem berisi nol sertifikat tepercaya; harap selidiki "
 "konfigurasi GnuTLS Anda"
 
-#: tls/gnutls/gtlsdatabase-gnutls.c:583
+#: tls/gnutls/gtlsdatabase-gnutls.c:625
 #, c-format
 msgid "Failed to initialize trust list: %s"
 msgstr "Gagal menginisialisasi daftar kepercayaan: %s"
 
-#: tls/gnutls/gtlsdatabase-gnutls.c:608
-#, c-format
-msgid "Failed to allocate credentials: %s"
-msgstr "Gagal mengalokasikan kredensial: %s"
-
 #: tls/gnutls/gtlsfiledatabase-gnutls.c:153
-#: tls/openssl/gtlsfiledatabase-openssl.c:456
+#: tls/openssl/gtlsfiledatabase-openssl.c:457
 #, c-format
 msgid "Failed to populate trust list from %s: %s"
 msgstr "Gagal untuk mengisi daftar terpercaya dari %s: %s"
 
-#: tls/gnutls/gtlsserverconnection-gnutls.c:124
-#: tls/openssl/gtlsserverconnection-openssl.c:172
+#: tls/gnutls/gtlsserverconnection-gnutls.c:120
+#: tls/openssl/gtlsserverconnection-openssl.c:174
 msgid "Certificate has no private key"
 msgstr "Sertifikatnya tidak memiliki kunci privat"
 
-#: tls/openssl/gtlsclientconnection-openssl.c:388
-#: tls/openssl/gtlsserverconnection-openssl.c:299
+#: tls/openssl/gtlsclientconnection-openssl.c:376
+#: tls/openssl/gtlsserverconnection-openssl.c:294
 #, c-format
 msgid "Could not set TLS cipher list: %s"
 msgstr "Tak bisa menyetel daftar sandi TLS: %s"
 
-#: tls/openssl/gtlsclientconnection-openssl.c:416
-#: tls/openssl/gtlsserverconnection-openssl.c:327
+#: tls/openssl/gtlsclientconnection-openssl.c:404
+#: tls/openssl/gtlsserverconnection-openssl.c:322
 #, c-format
 msgid "Could not set MAX protocol to %d: %s"
 msgstr "Tak bisa mengatur protokol MAKS untuk %d: %s"
 
-#: tls/openssl/gtlsclientconnection-openssl.c:505
-#: tls/openssl/gtlsserverconnection-openssl.c:390
+#: tls/openssl/gtlsclientconnection-openssl.c:479
+#: tls/openssl/gtlsserverconnection-openssl.c:373
+#, c-format
+msgid "Could not create TLS session: %s"
+msgstr "Tak bisa membuat sambungan TLS: %s"
+
+#: tls/openssl/gtlsclientconnection-openssl.c:496
+#: tls/openssl/gtlsserverconnection-openssl.c:385
+#: tls/openssl/gtlsserverconnection-openssl.c:413
 #, c-format
 msgid "Could not create TLS context: %s"
 msgstr "Tak bisa membuat konteks TLS: %s"
 
-#: tls/openssl/gtlsconnection-openssl.c:217
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:192
 msgid "Unacceptable TLS certificate authority"
 msgstr "Otoritas sertifikat TLS tak dapat diterima"
 
-#: tls/openssl/gtlsconnection-openssl.c:225
+#: tls/openssl/gtlsconnection-openssl.c:199
 msgid "Digest too big for RSA key"
 msgstr "Digest terlalu besar untuk kunci RSA"
 
-#: tls/openssl/gtlsconnection-openssl.c:234
-msgid "Secure renegotiation is disabled"
-msgstr "Renegosiasi aman dinonaktifkan"
-
-#: tls/openssl/gtlsconnection-openssl.c:253
+#: tls/openssl/gtlsconnection-openssl.c:242
 #, c-format
 msgid "%s: The connection is broken"
 msgstr "%s: Sambungan rusak"
 
-#: tls/openssl/gtlsconnection-openssl.c:660
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:641
 msgid "The request is invalid."
 msgstr "Permintaan itu tidak valid."
 
-#: tls/openssl/gtlsconnection-openssl.c:683
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:663
 msgid "Channel binding data tls-unique is not available"
 msgstr "Data pengikatan saluran tls-unique tidak tersedia"
 
-#: tls/openssl/gtlsconnection-openssl.c:706
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:686
 msgid "X.509 Certificate is not available on the connection"
 msgstr "Sertifikat X.509 tidak tersedia pada sambungan"
 
-#: tls/openssl/gtlsconnection-openssl.c:714
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:695
 msgid "Unable to obtain certificate signature algorithm"
 msgstr "Tak bisa memperoleh algoritma tanda tangan sertifikat"
 
-#: tls/openssl/gtlsconnection-openssl.c:734
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:715
 msgid ""
 "Current X.509 certificate uses unknown or unsupported signature algorithm"
 msgstr ""
 "Sertifikat X.509 saat ini menggunakan algoritma tanda tangan yang tidak "
 "diketahui atau tidak didukung"
 
-#: tls/openssl/gtlsconnection-openssl.c:752
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:733
 msgid "Failed to generate X.509 certificate digest"
 msgstr "Gagal menghasilkan intisari (digest) sertifikat X.509"
 
-#: tls/openssl/gtlsconnection-openssl.c:783
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:764
 msgid "TLS Connection does not support TLS-Exporter feature"
 msgstr "Sambungan TLS tidak mendukung fitur TLS-Exporter"
 
-#: tls/openssl/gtlsconnection-openssl.c:786
-#, c-format
+#: tls/openssl/gtlsconnection-openssl.c:767
 msgid "Unexpected error while exporting keying data"
 msgstr "Galat tak terduga saat mengekspor data kunci"
 
-#: tls/openssl/gtlsconnection-openssl.c:1064
+#: tls/openssl/gtlsconnection-openssl.c:1051
 msgid "Error performing TLS close"
 msgstr "Galat melaksanakan penutupan TLS"
 
-#: tls/openssl/gtlsdatabase-openssl.c:174
+#: tls/openssl/gtlsdatabase-openssl.c:187
 msgid "Could not get trust settings for certificate"
 msgstr "Tak bisa mendapat pengaturan kepercayaan untuk sertifikat"
 
-#: tls/openssl/gtlsdatabase-openssl.c:261
+#: tls/openssl/gtlsdatabase-openssl.c:275
 msgid "Could not retrieve certificates"
 msgstr "Tidak bisa mengambil sertifikat"
 
-#: tls/openssl/gtlsdatabase-openssl.c:358
+#: tls/openssl/gtlsdatabase-openssl.c:375
 msgid "Could not get root certificate store"
 msgstr "Tak bisa mendapat penyimpanan sertifikat root"
 
-#: tls/openssl/gtlsdatabase-openssl.c:365
+#: tls/openssl/gtlsdatabase-openssl.c:382
 msgid "Could not get CA certificate store"
 msgstr "Tak bisa mendapat penyimpanan sertifikat CA"
 
-#: tls/openssl/gtlsdatabase-openssl.c:430
+#: tls/openssl/gtlsdatabase-openssl.c:448
 msgid "Could not create CA store"
 msgstr "Tak bisa membuat penyimpanan CA"
 
-#: tls/openssl/gtlsserverconnection-openssl.c:184
+#: tls/openssl/gtlsserverconnection-openssl.c:188
 #, c-format
 msgid "There is a problem with the certificate: %s"
 msgstr "Ada masalah dengan sertifikat: %s"
 
-#: tls/openssl/gtlsserverconnection-openssl.c:193
+#: tls/openssl/gtlsserverconnection-openssl.c:197
 #, c-format
 msgid "There is a problem with the certificate private key: %s"
 msgstr "Ada masalah dengan kunci privat sertifikat: %s"
+
+#: tls/openssl/gtlsserverconnection-openssl.c:206
+#, c-format
+msgid "There was a problem clearing the chain certificates: %s"
+msgstr "Ada masalah dengan pengosongan sertifikat rantai: %s"
+
+#: tls/openssl/gtlsserverconnection-openssl.c:227
+#, c-format
+msgid "There was a problem adding the chain certificate: %s"
+msgstr "Ada masalah dengan penambahan sertifikat rantai: %s"
+
+#~ msgid "Peer does not support safe renegotiation"
+#~ msgstr "Peer tidak mendukung renegosiasi yang aman"
+
+#, c-format
+#~ msgid "Error performing TLS handshake: %s"
+#~ msgstr "Galat melakukan jabat tangan TLS: %s"
+
+#~ msgid "Secure renegotiation is disabled"
+#~ msgstr "Renegosiasi aman dinonaktifkan"
