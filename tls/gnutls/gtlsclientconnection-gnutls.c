@@ -138,15 +138,17 @@ set_server_name_if_available (GTlsClientConnectionGnutls *gnutls)
     return;
 
   hostname = get_server_hostname (gnutls);
-  if (hostname && !g_hostname_is_ip_address (hostname))
+  if (hostname && *hostname && !g_hostname_is_ip_address (hostname))
     {
       gchar *normalized_hostname = g_strdup (hostname);
+      gsize length = strlen (normalized_hostname);
 
-      if (hostname[strlen (hostname) - 1] == '.')
-        normalized_hostname[strlen (hostname) - 1] = '\0';
+      if (normalized_hostname[length - 1] == '.')
+        normalized_hostname[--length] = '\0';
 
-      gnutls_server_name_set (session, GNUTLS_NAME_DNS,
-                              normalized_hostname, strlen (normalized_hostname));
+      if (length > 0)
+        gnutls_server_name_set (session, GNUTLS_NAME_DNS,
+                                normalized_hostname, length);
 
       g_free (normalized_hostname);
     }

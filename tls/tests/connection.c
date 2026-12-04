@@ -3877,6 +3877,45 @@ test_connection_missing_server_identity (TestConnection *test,
   g_assert_no_error (test->server_error);
 }
 
+static void
+test_connection_empty_server_identity (TestConnection *test,
+                                       gconstpointer   data)
+{
+  GIOStream *connection;
+  GSocketConnectable *identity;
+  GError *error = NULL;
+
+  test->database = g_tls_file_database_new (tls_test_file_path ("ca-roots.pem"), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->database);
+
+  /* For example, g_network_address_parse_uri ("https://:443/") returns an
+   * address with an empty hostname. It must not be used as the server name
+   * (and must not be read out of bounds when normalizing it), and it does
+   * not match the server certificate.
+   */
+  connection = start_async_server_and_connect_to_it (test, G_TLS_AUTHENTICATION_NONE);
+  identity = g_network_address_new ("", 443);
+  test->client_connection = g_tls_client_connection_new (connection, identity, &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (test->client_connection);
+  g_object_unref (identity);
+  g_object_unref (connection);
+
+  g_tls_connection_set_database (G_TLS_CONNECTION (test->client_connection), test->database);
+  g_tls_client_connection_set_validation_flags (G_TLS_CLIENT_CONNECTION (test->client_connection),
+                                                G_TLS_CERTIFICATE_VALIDATE_ALL);
+
+  read_test_data_async (test);
+  g_main_loop_run (test->loop);
+  wait_until_server_finished (test);
+
+  g_assert_error (test->read_error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+  g_assert_cmpuint (g_tls_connection_get_peer_certificate_errors (G_TLS_CONNECTION (test->client_connection)) & G_TLS_CERTIFICATE_BAD_IDENTITY,
+                    ==, G_TLS_CERTIFICATE_BAD_IDENTITY);
+  g_clear_error (&test->server_error);
+}
+
 typedef struct {
   TestConnection *test;
   gboolean peer_certificate_notified;
@@ -4152,6 +4191,8 @@ main (int   argc,
               setup_connection, test_socket_timeout, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/missing-server-identity", TestConnection, NULL,
               setup_connection, test_connection_missing_server_identity, teardown_connection);
+  g_test_add ("/tls/" BACKEND "/connection/empty-server-identity", TestConnection, NULL,
+              setup_connection, test_connection_empty_server_identity, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/peer-certificate-notify", TestConnection, NULL,
               setup_connection, test_peer_certificate_notify, teardown_connection);
   g_test_add ("/tls/" BACKEND "/connection/binding/match-tls-unique", TestConnection, NULL,
