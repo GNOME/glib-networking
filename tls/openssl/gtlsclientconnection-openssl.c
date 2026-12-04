@@ -244,6 +244,26 @@ g_tls_client_connection_openssl_session_id_changed (GTlsConnectionBase *tls)
 }
 
 static void
+g_tls_client_connection_openssl_prepare_handshake (GTlsConnectionBase  *tls,
+                                                   gchar              **advertised_protocols)
+{
+  GTlsClientConnectionOpenssl *client = G_TLS_CLIENT_CONNECTION_OPENSSL (tls);
+
+  /* The cached session is looked up when the connection is created, but
+   * session-resumption-enabled may be changed after that, so check it here.
+   */
+  if (!g_tls_connection_base_get_session_resumption (tls) && client->session_reused)
+    {
+      SSL_set_session (client->ssl, NULL);
+      g_clear_pointer (&client->session, SSL_SESSION_free);
+      client->session_reused = FALSE;
+    }
+
+  G_TLS_CONNECTION_BASE_CLASS (g_tls_client_connection_openssl_parent_class)->
+    prepare_handshake (tls, advertised_protocols);
+}
+
+static void
 g_tls_client_connection_openssl_complete_handshake (GTlsConnectionBase   *tls,
                                                     gboolean              handshake_succeeded,
                                                     gchar               **negotiated_protocol,
@@ -285,6 +305,7 @@ g_tls_client_connection_openssl_class_init (GTlsClientConnectionOpensslClass *kl
   gobject_class->set_property         = g_tls_client_connection_openssl_set_property;
 
   base_class->session_id_changed      = g_tls_client_connection_openssl_session_id_changed;
+  base_class->prepare_handshake       = g_tls_client_connection_openssl_prepare_handshake;
   base_class->complete_handshake      = g_tls_client_connection_openssl_complete_handshake;
 
   openssl_class->get_ssl              = g_tls_client_connection_openssl_get_ssl;

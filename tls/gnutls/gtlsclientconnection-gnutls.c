@@ -403,7 +403,12 @@ g_tls_client_connection_gnutls_prepare_handshake (GTlsConnectionBase  *tls,
   gnutls->session_id =
     g_strdup (g_tls_connection_base_get_session_id (G_TLS_CONNECTION_BASE (gnutls)));
 
-  if (gnutls->session_data_override)
+  if (!g_tls_connection_base_get_session_resumption (tls))
+    {
+      /* This also overrides g_tls_client_connection_copy_session_state(). */
+      gnutls->session_reused = FALSE;
+    }
+  else if (gnutls->session_data_override)
     {
       g_assert (gnutls->session_data);
       gnutls_session_set_data (g_tls_connection_gnutls_get_session (G_TLS_CONNECTION_GNUTLS (tls)),
