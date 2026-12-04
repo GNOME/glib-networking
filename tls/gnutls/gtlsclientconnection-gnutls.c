@@ -317,6 +317,15 @@ g_tls_client_connection_gnutls_set_property (GObject      *object,
     }
 }
 
+static void
+update_session_id (GTlsClientConnectionGnutls *gnutls,
+                   GTlsCertificate            *cert)
+{
+  g_free (gnutls->session_id);
+  gnutls->session_id =
+    g_tls_connection_base_handshake_thread_dup_session_id_for_certificate (G_TLS_CONNECTION_BASE (gnutls), cert);
+}
+
 static int
 g_tls_client_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectionGnutls         *conn,
                                                                    gnutls_session_t              session,
@@ -330,6 +339,7 @@ g_tls_client_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
 {
   GTlsConnectionBase *tls = G_TLS_CONNECTION_BASE (conn);
   GTlsClientConnectionGnutls *gnutls = G_TLS_CLIENT_CONNECTION_GNUTLS (conn);
+  GTlsCertificate *cert = NULL;
   GPtrArray *accepted_cas;
   GByteArray *dn;
   int i;
@@ -351,18 +361,23 @@ g_tls_client_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
   gnutls->accepted_cas = accepted_cas;
 
   clear_gnutls_certificate_copy (&gnutls->pcert, &gnutls->pcert_length, &gnutls->pkey);
-  g_tls_connection_gnutls_handshake_thread_get_certificate (conn, pcert, pcert_length, pkey);
+  g_tls_connection_gnutls_handshake_thread_get_certificate (conn, pcert, pcert_length, pkey, &cert);
 
   if (*pcert_length == 0)
     {
       clear_gnutls_certificate_copy (pcert, pcert_length, pkey);
+      g_clear_object (&cert);
 
       if (g_tls_connection_base_handshake_thread_request_certificate (tls))
-        g_tls_connection_gnutls_handshake_thread_get_certificate (conn, pcert, pcert_length, pkey);
+        g_tls_connection_gnutls_handshake_thread_get_certificate (conn, pcert, pcert_length, pkey, &cert);
 
       if (*pcert_length == 0)
         {
           clear_gnutls_certificate_copy (pcert, pcert_length, pkey);
+          g_clear_object (&cert);
+
+          /* Key sessions from this handshake by the certificate sent: none. */
+          update_session_id (gnutls, NULL);
 
           /* If there is still no client certificate, this connection will
            * probably fail, but we must not give up yet. The certificate might
@@ -377,6 +392,7 @@ g_tls_client_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
   if (!*pkey)
     {
       clear_gnutls_certificate_copy (pcert, pcert_length, pkey);
+      g_clear_object (&cert);
 
       /* No private key. GnuTLS expects it to be non-null if pcert_length is
        * nonzero, so we have to abort now.
@@ -384,6 +400,10 @@ g_tls_client_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
       g_tls_connection_base_handshake_thread_set_missing_requested_client_certificate (tls);
       return -1;
     }
+
+  /* Key sessions from this handshake by the certificate sent. */
+  update_session_id (gnutls, cert);
+  g_clear_object (&cert);
 
   /* We'll assume ownership. The return values are unowned. */
   gnutls->pcert = *pcert;
@@ -400,8 +420,7 @@ g_tls_client_connection_gnutls_prepare_handshake (GTlsConnectionBase  *tls,
   GTlsClientConnectionGnutls *gnutls = G_TLS_CLIENT_CONNECTION_GNUTLS (tls);
 
   g_clear_pointer (&gnutls->session_id, g_free);
-  gnutls->session_id =
-    g_strdup (g_tls_connection_base_get_session_id (G_TLS_CONNECTION_BASE (gnutls)));
+  gnutls->session_id = g_tls_connection_base_dup_session_id (tls);
 
   if (!g_tls_connection_base_get_session_resumption (tls))
     {

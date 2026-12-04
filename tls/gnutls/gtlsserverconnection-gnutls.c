@@ -187,7 +187,7 @@ g_tls_server_connection_gnutls_handshake_thread_retrieve_function (GTlsConnectio
   clear_gnutls_certificate_copy (gnutls);
 
   g_tls_connection_gnutls_handshake_thread_get_certificate (G_TLS_CONNECTION_GNUTLS (gnutls),
-                                                            pcert, pcert_length, pkey);
+                                                            pcert, pcert_length, pkey, NULL);
 
   gnutls->pcert = *pcert;
   gnutls->pcert_length = *pcert_length;

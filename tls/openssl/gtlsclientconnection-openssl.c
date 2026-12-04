@@ -224,7 +224,7 @@ g_tls_client_connection_openssl_session_id_changed (GTlsConnectionBase *tls)
       SSL_is_init_finished (client->ssl))
     return;
 
-  session_id = g_strdup (g_tls_connection_base_get_session_id (tls));
+  session_id = g_tls_connection_base_dup_session_id (tls);
   session = (SSL_SESSION *) g_tls_lookup_session_data (session_id);
 
   if (!SSL_set_session (client->ssl, session))
@@ -335,6 +335,15 @@ g_tls_client_connection_openssl_client_connection_interface_init (GTlsClientConn
   iface->copy_session_state = g_tls_client_connection_openssl_copy_session_state;
 }
 
+static void
+update_session_id (GTlsClientConnectionOpenssl *client,
+                   GTlsCertificate             *cert)
+{
+  g_free (client->session_id);
+  client->session_id =
+    g_tls_connection_base_handshake_thread_dup_session_id_for_certificate (G_TLS_CONNECTION_BASE (client), cert);
+}
+
 static int
 handshake_thread_retrieve_certificate (SSL       *ssl,
                                        X509     **x509,
@@ -364,6 +373,9 @@ handshake_thread_retrieve_certificate (SSL       *ssl,
 
       if (key != NULL)
         {
+          /* Key sessions from this handshake by the certificate sent. */
+          update_session_id (client, cert);
+
           /* increase ref count */
           EVP_PKEY_up_ref (key);
           *pkey = key;
@@ -373,6 +385,9 @@ handshake_thread_retrieve_certificate (SSL       *ssl,
           return 1;
         }
     }
+
+  /* Key sessions from this handshake by the certificate sent: none. */
+  update_session_id (client, NULL);
 
   g_tls_connection_base_handshake_thread_set_missing_requested_client_certificate (tls);
 
@@ -486,7 +501,7 @@ g_tls_client_connection_openssl_initable_init (GInitable       *initable,
 
   ERR_clear_error ();
 
-  client->session_id = g_strdup (g_tls_connection_base_get_session_id (G_TLS_CONNECTION_BASE (client)));
+  client->session_id = g_tls_connection_base_dup_session_id (G_TLS_CONNECTION_BASE (client));
 
   client->session = (SSL_SESSION *) g_tls_lookup_session_data (client->session_id);
 

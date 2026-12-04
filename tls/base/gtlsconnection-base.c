@@ -168,6 +168,8 @@ G_GNUC_END_IGNORE_DEPRECATIONS
   GTlsProtocolVersion  protocol_version;
   gchar               *ciphersuite_name;
 
+  GMutex       session_id_mutex;
+  gchar       *session_id_prefix;
   gchar       *session_id;
   gboolean     session_resumption_enabled;
 } GTlsConnectionBasePrivate;
@@ -280,6 +282,8 @@ g_tls_connection_base_init (GTlsConnectionBase *tls)
 
   g_mutex_init (&priv->op_mutex);
 
+  g_mutex_init (&priv->session_id_mutex);
+
   priv->waiting_for_op = g_cancellable_new ();
 }
 
@@ -328,7 +332,9 @@ g_tls_connection_base_finalize (GObject *object)
 
   g_clear_pointer (&priv->ciphersuite_name, g_free);
 
+  g_free (priv->session_id_prefix);
   g_free (priv->session_id);
+  g_mutex_clear (&priv->session_id_mutex);
 
   G_OBJECT_CLASS (g_tls_connection_base_parent_class)->finalize (object);
 }
@@ -433,6 +439,43 @@ get_server_identity (GSocketConnectable *server_identity)
   return NULL;
 }
 
+static gchar *
+build_session_id (const gchar     *session_id_prefix,
+                  GTlsCertificate *cert)
+{
+  gchar *cert_hash = NULL;
+  gchar *session_id;
+
+  if (!session_id_prefix)
+    return NULL;
+
+  /* If we have a certificate, make its hash part of the session ID, so
+   * that different connections to the same server can use different
+   * certificates.
+   */
+  if (cert)
+    {
+      GByteArray *der = NULL;
+
+      g_object_get (G_OBJECT (cert), "certificate", &der, NULL);
+
+      if (der)
+        {
+          cert_hash = g_compute_checksum_for_data (G_CHECKSUM_SHA256,
+                                                   der->data,
+                                                   der->len);
+          g_byte_array_unref (der);
+        }
+    }
+
+  session_id = g_strdup_printf ("%s/%s",
+                                session_id_prefix,
+                                cert_hash ? cert_hash : "");
+  g_free (cert_hash);
+
+  return session_id;
+}
+
 static void
 g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
 {
@@ -441,11 +484,9 @@ g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
   GSocketConnection *base_conn = NULL;
   GSocketAddress *remote_addr = NULL;
   GTlsCertificate *cert = NULL;
-  gchar *cert_hash = NULL;
-  gchar *server_identity = NULL;
-  gchar *old_session_id;
-
-  old_session_id = g_steal_pointer (&priv->session_id);
+  gchar *session_id_prefix = NULL;
+  gchar *session_id = NULL;
+  gboolean changed;
 
   if (!G_IS_TLS_CLIENT_CONNECTION (tls))
     goto out;
@@ -471,39 +512,12 @@ g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
   if (!G_IS_INET_SOCKET_ADDRESS (remote_addr))
     goto out;
 
-  server_identity = get_server_identity (
+  session_id_prefix = get_server_identity (
     !g_tls_connection_base_is_dtls (tls) ?
       g_tls_client_connection_get_server_identity (G_TLS_CLIENT_CONNECTION (tls)) :
       g_dtls_client_connection_get_server_identity (G_DTLS_CLIENT_CONNECTION (tls)));
 
-  /* If we have a certificate, make its hash part of the session ID, so
-   * that different connections to the same server can use different
-   * certificates.
-   */
-  g_object_get (G_OBJECT (tls), "certificate", &cert, NULL);
-
-  if (cert)
-    {
-      GByteArray *der = NULL;
-
-      g_object_get (G_OBJECT (cert), "certificate", &der, NULL);
-
-      if (der)
-        {
-          cert_hash = g_compute_checksum_for_data (G_CHECKSUM_SHA256,
-                                                   der->data,
-                                                   der->len);
-          g_byte_array_unref (der);
-        }
-    }
-
-  if (server_identity)
-    {
-      priv->session_id = g_strdup_printf ("%s/%s",
-                                          server_identity,
-                                          cert_hash ? cert_hash : "");
-    }
-  else
+  if (!session_id_prefix)
     {
       GInetSocketAddress *isaddr = G_INET_SOCKET_ADDRESS (remote_addr);
       GInetAddress *iaddr;
@@ -514,23 +528,29 @@ g_tls_connection_base_rebuild_session_id (GTlsConnectionBase *tls)
       iaddr = g_inet_socket_address_get_address (isaddr);
       addrstr = g_inet_address_to_string (iaddr);
 
-      priv->session_id = g_strdup_printf ("%s/%d/%s",
-                                          addrstr,
-                                          port,
-                                          cert_hash ? cert_hash : "");
+      session_id_prefix = g_strdup_printf ("%s/%d", addrstr, port);
 
       g_free (addrstr);
     }
 
+  g_object_get (G_OBJECT (tls), "certificate", &cert, NULL);
+  session_id = build_session_id (session_id_prefix, cert);
+
 out:
-  if (g_strcmp0 (old_session_id, priv->session_id) != 0 &&
-      klass->session_id_changed)
+  /* The handshake thread may read the session ID while the certificate
+   * is being changed on another thread.
+   */
+  g_mutex_lock (&priv->session_id_mutex);
+  changed = g_strcmp0 (priv->session_id, session_id) != 0;
+  g_free (priv->session_id_prefix);
+  priv->session_id_prefix = g_steal_pointer (&session_id_prefix);
+  g_free (priv->session_id);
+  priv->session_id = g_steal_pointer (&session_id);
+  g_mutex_unlock (&priv->session_id_mutex);
+
+  if (changed && klass->session_id_changed)
     klass->session_id_changed (tls);
 
-  g_free (old_session_id);
-
-  g_clear_pointer (&server_identity, g_free);
-  g_clear_pointer (&cert_hash, g_free);
   g_clear_object (&cert);
   g_clear_object (&remote_addr);
   g_clear_object (&base_conn);
@@ -2886,10 +2906,40 @@ g_tls_connection_base_handshake_thread_buffer_application_data (GTlsConnectionBa
 }
 
 gchar *
-g_tls_connection_base_get_session_id (GTlsConnectionBase *tls)
+g_tls_connection_base_dup_session_id (GTlsConnectionBase *tls)
 {
   GTlsConnectionBasePrivate *priv = g_tls_connection_base_get_instance_private (tls);
-  return priv->session_id;
+  gchar *session_id;
+
+  g_mutex_lock (&priv->session_id_mutex);
+  session_id = g_strdup (priv->session_id);
+  g_mutex_unlock (&priv->session_id_mutex);
+
+  return session_id;
+}
+
+/* Returns the session ID for this connection as if @cert were its
+ * certificate. Client connections store sessions under the ID for the
+ * certificate they actually sent, so that only connections using the same
+ * certificate resume them. That may differ from the current session ID if
+ * the certificate was set or changed during the handshake.
+ */
+gchar *
+g_tls_connection_base_handshake_thread_dup_session_id_for_certificate (GTlsConnectionBase *tls,
+                                                                       GTlsCertificate    *cert)
+{
+  GTlsConnectionBasePrivate *priv = g_tls_connection_base_get_instance_private (tls);
+  gchar *session_id_prefix;
+  gchar *session_id;
+
+  g_mutex_lock (&priv->session_id_mutex);
+  session_id_prefix = g_strdup (priv->session_id_prefix);
+  g_mutex_unlock (&priv->session_id_mutex);
+
+  session_id = build_session_id (session_id_prefix, cert);
+  g_free (session_id_prefix);
+
+  return session_id;
 }
 
 static void

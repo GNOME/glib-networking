@@ -360,12 +360,16 @@ void
 g_tls_connection_gnutls_handshake_thread_get_certificate (GTlsConnectionGnutls  *gnutls,
                                                           gnutls_pcert_st      **pcert,
                                                           unsigned int          *pcert_length,
-                                                          gnutls_privkey_t      *pkey)
+                                                          gnutls_privkey_t      *pkey,
+                                                          GTlsCertificate      **out_cert)
 {
   GTlsConnectionGnutlsPrivate *priv = g_tls_connection_gnutls_get_instance_private (gnutls);
   GTlsCertificate *cert;
 
   cert = g_tls_connection_get_certificate (G_TLS_CONNECTION (gnutls));
+
+  if (out_cert)
+    *out_cert = cert ? g_object_ref (cert) : NULL;
 
   if (cert)
     {

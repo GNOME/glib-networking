@@ -202,7 +202,11 @@ gboolean                  g_tls_connection_base_handshake_thread_buffer_applicat
                                                                          guint8             *data,
                                                                          gsize               length);
 
-gchar                    *g_tls_connection_base_get_session_id          (GTlsConnectionBase  *tls);
+gchar                    *g_tls_connection_base_dup_session_id          (GTlsConnectionBase  *tls);
+
+gchar                    *g_tls_connection_base_handshake_thread_dup_session_id_for_certificate
+                                                                        (GTlsConnectionBase *tls,
+                                                                         GTlsCertificate    *cert);
 
 gboolean                  g_tls_connection_base_get_session_resumption  (GTlsConnectionBase  *tls);
 
