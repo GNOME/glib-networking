@@ -1142,6 +1142,7 @@ gnutls_get_binding (GTlsConnectionGnutls      *gnutls,
        * definitely not a SUCCESS, regardless of the version and type. */
       if (cb.size == 0)
         {
+          gnutls_free (cb.data);
           g_set_error (error, G_TLS_CHANNEL_BINDING_ERROR, G_TLS_CHANNEL_BINDING_ERROR_GENERAL_ERROR,
                        _("Empty channel binding data indicates a bug in the TLS library implementation"));
           return FALSE;
@@ -1153,7 +1154,7 @@ gnutls_get_binding (GTlsConnectionGnutls      *gnutls,
           g_free (g_byte_array_steal (data, NULL));
           g_byte_array_append (data, cb.data, cb.size);
         }
-      g_free (cb.data);
+      gnutls_free (cb.data);
       return TRUE;
     }
 
