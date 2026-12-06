@@ -158,16 +158,11 @@ static int session_inc_ref (gpointer data)
   return 1;
 }
 
-static int
-handshake_thread_session_ticket_received_cb (gnutls_session_t      session,
-                                             guint                 htype,
-                                             guint                 when,
-                                             guint                 incoming,
-                                             const gnutls_datum_t *msg)
+static void
+store_session_data (GTlsClientConnectionGnutls *gnutls,
+                    gnutls_session_t            session)
 {
-  GTlsConnectionBase *tls = gnutls_transport_get_ptr (session);
-  GTlsClientConnectionGnutls *gnutls = G_TLS_CLIENT_CONNECTION_GNUTLS (tls);
-
+  GTlsConnectionBase *tls = G_TLS_CONNECTION_BASE (gnutls);
   gnutls_datum_t session_datum;
 
   if (gnutls_session_get_data2 (session, &session_datum) == GNUTLS_E_SUCCESS)
@@ -188,6 +183,20 @@ handshake_thread_session_ticket_received_cb (gnutls_session_t      session,
                                     glib_protocol_version_from_gnutls (gnutls_protocol_get_version (session)));
         }
     }
+}
+
+static int
+handshake_thread_session_ticket_received_cb (gnutls_session_t      session,
+                                             guint                 htype,
+                                             guint                 when,
+                                             guint                 incoming,
+                                             const gnutls_datum_t *msg)
+{
+  /* Before TLS 1.3, the ticket arrives before the handshake is complete. */
+  if (gnutls_protocol_get_version (session) <= GNUTLS_TLS1_2)
+    return 0;
+
+  store_session_data (gnutls_transport_get_ptr (session), session);
 
   return 0;
 }
@@ -480,30 +489,17 @@ g_tls_client_connection_gnutls_complete_handshake (GTlsConnectionBase   *tls,
 
   if (handshake_succeeded)
     {
-      /* If we're not using TLS 1.3, store the session ticket here. We
-       * don't normally perform session resumption in TLS 1.2, but we still
-       * support it if the application calls copy_session_state() (which
-       * doesn't exist for DTLS, so do this for TLS only).
+      /* TLS 1.3 sessions are stored when a session ticket is received, but
+       * before TLS 1.3 the ticket arrives before the handshake is complete,
+       * so store the session here.
        *
        * Note to distant future: remove this when dropping TLS 1.2 support.
        */
       session = g_tls_connection_gnutls_get_session (G_TLS_CONNECTION_GNUTLS (tls));
       version = gnutls_protocol_get_version (session);
       if (version <= GNUTLS_TLS1_2 && !g_tls_connection_base_is_dtls (tls))
-        {
-          gnutls_datum_t session_datum;
-
-          if (gnutls_session_get_data2 (g_tls_connection_gnutls_get_session (G_TLS_CONNECTION_GNUTLS (tls)),
-                                        &session_datum) == 0)
-            {
-              g_clear_pointer (&gnutls->session_data, g_bytes_unref);
-              gnutls->session_data = g_bytes_new_with_free_func (session_datum.data,
-                                                                 session_datum.size,
-                                                                 (GDestroyNotify)gnutls_free,
-                                                                 session_datum.data);
-            }
-        }
-  }
+        store_session_data (gnutls, session);
+    }
 }
 
 static void

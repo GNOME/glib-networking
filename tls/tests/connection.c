@@ -597,19 +597,6 @@ clock_gettime (clockid_t        clk_id,
 }
 #endif
 
-/* GTlsClientConnectionGnutls only caches TLS 1.3 sessions. Call this after the
- * handshake.
- */
-static gboolean
-client_caches_sessions (TestConnection *test)
-{
-#if defined(BACKEND_IS_GNUTLS)
-  return g_tls_connection_get_protocol_version (G_TLS_CONNECTION (test->client_connection)) == G_TLS_PROTOCOL_VERSION_TLS_1_3;
-#else
-  return TRUE;
-#endif
-}
-
 static void
 test_connection_session_resume_ten_minute_expiry (TestConnection *test,
                                                  gconstpointer   data)
@@ -848,8 +835,7 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_object_get (G_OBJECT (test->client_connection),
 		"session-reused", &reused,
 		NULL);
-  if (client_caches_sessions (test))
-    g_assert_true (reused);
+  g_assert_true (reused);
 
   g_object_unref (cert);
   g_object_unref (test->client_connection);
@@ -885,8 +871,7 @@ test_connection_session_resume_multiple_times (TestConnection *test,
   g_object_get (G_OBJECT (test->client_connection),
 		"session-reused", &reused,
 		NULL);
-  if (client_caches_sessions (test))
-    g_assert_true (reused);
+  g_assert_true (reused);
 }
 
 /* Connects another client, with session resumption enabled, to the server that
@@ -933,12 +918,10 @@ static void
 check_session_keyed_by_certificate (TestConnection  *test,
                                     GTlsCertificate *cert)
 {
-  gboolean caches_sessions;
   gboolean reused;
 
   g_assert_true (g_tls_certificate_is_same (g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (test->server_connection)),
                                             cert));
-  caches_sessions = client_caches_sessions (test);
 
   g_clear_object (&test->client_connection);
   g_clear_object (&test->server_connection);
@@ -958,8 +941,7 @@ check_session_keyed_by_certificate (TestConnection  *test,
   g_object_get (G_OBJECT (test->client_connection),
                 "session-reused", &reused,
                 NULL);
-  if (caches_sessions)
-    g_assert_true (reused);
+  g_assert_true (reused);
 }
 
 static void
@@ -1173,7 +1155,6 @@ test_connection_session_resume_still_verified (TestConnection *test,
   GError *error = NULL;
   GSocketClient *client;
   GTlsInteraction *interaction;
-  gboolean caches_sessions;
   gboolean reused = FALSE;
 
   /*
@@ -1209,7 +1190,6 @@ test_connection_session_resume_still_verified (TestConnection *test,
   g_assert_no_error (test->read_error);
   g_assert_no_error (test->server_error);
   g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 1);
-  caches_sessions = client_caches_sessions (test);
   g_object_unref (interaction);
 
   g_clear_object (&test->client_connection);
@@ -1255,27 +1235,24 @@ test_connection_session_resume_still_verified (TestConnection *test,
                 "session-reused", &reused,
                 NULL);
 
-  if (caches_sessions)
-    {
-      /* The client offered the session... */
-      g_assert_true (reused);
+  /* The client offered the session... */
+  g_assert_true (reused);
 
 #if defined(BACKEND_IS_GNUTLS)
-      /* ...and the server resumed it. GTlsServerConnectionOpenssl does not,
-       * because it creates new session ticket keys for every connection.
-       */
-      g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 0);
+  /* ...and the server resumed it. GTlsServerConnectionOpenssl does not,
+   * because it creates new session ticket keys for every connection.
+   */
+  g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 0);
 
-      /* The server completed the handshake, so the client tells it why it
-       * dropped the connection.
-       */
-      g_input_stream_read (g_io_stream_get_input_stream (test->server_connection),
-                           test->buf, sizeof (test->buf), NULL, &error);
-      g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_MISC);
-      g_assert_nonnull (strstr (error->message, gnutls_alert_get_name (GNUTLS_A_BAD_CERTIFICATE)));
-      g_clear_error (&error);
+  /* The server completed the handshake, so the client tells it why it
+   * dropped the connection.
+   */
+  g_input_stream_read (g_io_stream_get_input_stream (test->server_connection),
+                       test->buf, sizeof (test->buf), NULL, &error);
+  g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_MISC);
+  g_assert_nonnull (strstr (error->message, gnutls_alert_get_name (GNUTLS_A_BAD_CERTIFICATE)));
+  g_clear_error (&error);
 #endif
-    }
 
   close_server_connection (test);
   wait_until_server_finished (test);
