@@ -942,6 +942,10 @@ check_session_keyed_by_certificate (TestConnection  *test,
                 "session-reused", &reused,
                 NULL);
   g_assert_true (reused);
+
+  /* The server knows the client certificate of the resumed session. */
+  g_assert_true (g_tls_certificate_is_same (g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (test->server_connection)),
+                                            cert));
 }
 
 static void
@@ -1235,15 +1239,11 @@ test_connection_session_resume_still_verified (TestConnection *test,
                 "session-reused", &reused,
                 NULL);
 
-  /* The client offered the session... */
+  /* The client offered the session, and the server resumed it. */
   g_assert_true (reused);
-
-#if defined(BACKEND_IS_GNUTLS)
-  /* ...and the server resumed it. GTlsServerConnectionOpenssl does not,
-   * because it creates new session ticket keys for every connection.
-   */
   g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 0);
 
+#if defined(BACKEND_IS_GNUTLS)
   /* The server completed the handshake, so the client tells it why it
    * dropped the connection.
    */
