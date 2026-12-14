@@ -1243,16 +1243,22 @@ test_connection_session_resume_still_verified (TestConnection *test,
   g_assert_true (reused);
   g_assert_cmpuint (mock_interaction_get_certificate_requests (MOCK_INTERACTION (interaction)), ==, 0);
 
-#if defined(BACKEND_IS_GNUTLS)
-  /* The server completed the handshake, so the client tells it why it
-   * dropped the connection.
+  /* The server completed the handshake, but the client dropped the
+   * connection.
    */
-  g_input_stream_read (g_io_stream_get_input_stream (test->server_connection),
-                       test->buf, sizeof (test->buf), NULL, &error);
+  g_assert_cmpint (g_input_stream_read (g_io_stream_get_input_stream (test->server_connection),
+                                        test->buf, sizeof (test->buf), NULL, &error), ==, -1);
+  g_assert_nonnull (error);
+
+#if defined(BACKEND_IS_GNUTLS)
+  /* GnuTLS also tells the server why. The OpenSSL client cannot: it verifies
+   * the certificate after the handshake, and OpenSSL has no API to send an
+   * alert then.
+   */
   g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_MISC);
   g_assert_nonnull (strstr (error->message, gnutls_alert_get_name (GNUTLS_A_BAD_CERTIFICATE)));
-  g_clear_error (&error);
 #endif
+  g_clear_error (&error);
 
   close_server_connection (test);
   wait_until_server_finished (test);
