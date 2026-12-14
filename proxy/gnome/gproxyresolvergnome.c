@@ -79,8 +79,6 @@ struct _GProxyResolverGnome {
   GMutex lock;
 };
 
-static GProxyResolverInterface *g_proxy_resolver_gnome_parent_iface;
-
 static void g_proxy_resolver_gnome_iface_init (GProxyResolverInterface *iface);
 
 G_DEFINE_DYNAMIC_TYPE_EXTENDED (GProxyResolverGnome,
@@ -551,8 +549,6 @@ g_proxy_resolver_gnome_class_init (GProxyResolverGnomeClass *resolver_class)
 static void
 g_proxy_resolver_gnome_iface_init (GProxyResolverInterface *iface)
 {
-  g_proxy_resolver_gnome_parent_iface = g_type_interface_peek_parent (iface);
-
   iface->is_supported = g_proxy_resolver_gnome_is_supported;
   iface->lookup = g_proxy_resolver_gnome_lookup;
   iface->lookup_async = g_proxy_resolver_gnome_lookup_async;
